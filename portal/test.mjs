@@ -20,12 +20,18 @@ async function post(path,b={},status=200){
 try{
  await start()
  for(const path of ["/admin","/demo","/options.js","/Vazirmatn.woff2"]){const r=await fetch("http://127.0.0.1:3186"+path);assert.equal(r.status,200);await r.arrayBuffer()}
+ await post('list',{overview:true},401)
  await post('list',{},401);await post('login',{password})
  const room=await post('save',{name:'آزمون',users:[{name:'test',role:'host',password},{name:'second',role:'participant',password}],slug:'design-01',config:{prejoin:true,'tileView.numberOfVisibleTiles':16,'lobby.enableChat':false},password})
  assert.equal((await post('info',{id:'design-01'})).id,room.id)
  await post('save',{name:'duplicate',users:[],slug:'design-01',config:{}},422)
  await post('save',{name:'bad',users:[],config:{bosh:'no'}},400)
  assert.equal((await post('join',{id:room.id,manager:true})).role,'host')
+ const stats=await post('list',{overview:true})
+ assert.equal(stats.total,1)
+ assert.equal(stats.accounts,2)
+ assert.equal(stats.visits,1)
+ assert.ok(stats.capacity>=stats.free&&stats.size>0)
  const prior=cookie;cookie=''
  await post('join',{id:room.id,manager:true},401)
  cookie=prior

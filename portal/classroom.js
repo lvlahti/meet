@@ -33,6 +33,13 @@
         buttons.add('hangup')
         cfg.toolbarButtons=[...buttons]
     }
+    cfg.prejoinConfig={...cfg.prejoinConfig,enabled:false}
+    cfg.disableDeepLinking=true
+    cfg.enableWelcomePage=false
+    cfg.enableClosePage=false
+    cfg.toolbarConfig={alwaysVisible:true,...cfg.toolbarConfig}
+    cfg.mainToolbarButtons=[['microphone','camera','desktop','raisehand'],['microphone','camera','desktop'],['microphone','camera']]
+    Object.assign(window.interfaceConfig||{},{APP_NAME:'Meet',NATIVE_APP_NAME:'Meet',PROVIDER_NAME:'Meet',SHOW_JITSI_WATERMARK:false,SHOW_BRAND_WATERMARK:false,SHOW_POWERED_BY:false})
     if(ticket.name)cfg.localSubject=ticket.name
     cfg.defaultLanguage=ticket.lang==='en'?'en':'fa'
     // Jitsi reads the JWT from the fragment. It never goes in an HTTP query.

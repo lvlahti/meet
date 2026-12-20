@@ -10,7 +10,9 @@ const check=x=>x||fail()
 const random=()=>randomBytes(24).toString('hex')
 const hash=async(p,s=random())=>s+':'+(await promisify(scrypt)(p,s,64)).toString('hex')
 const verify=async(p,h)=>timingSafeEqual(Buffer.from(await hash(p,h.slice(0,48))),Buffer.from(h))
-const db=new DatabaseSync(env.DB||'meet.sqlite')
+import {statfsSync,statSync} from 'node:fs'
+const dbPath=env.DB||'meet.sqlite'
+const db=new DatabaseSync(dbPath)
 db.exec('CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS admin(hash TEXT)')
 let admin=db.prepare('SELECT hash FROM admin').get()?.hash
 if(!admin||process.argv.includes('--reset')){
@@ -44,7 +46,7 @@ function ticket(r,user){
  const domain=env.JITSI_DOMAIN,secret=env.JWT_APP_SECRET
  if(!domain||!secret||secret.length<32||!env.JWT_APP_ID)return null
  const now=Math.floor(Date.now()/1000)
- const data=enc({alg:'HS256',typ:'JWT'})+'.'+enc({iss:env.JWT_APP_ID,aud:'jitsi',sub:env.JWT_SUB||domain,room:r.id,iat:now,exp:now+3600,context:{user:{name:user.name,affiliation:user.role==='host'?'owner':'member',moderator:user.role==='host'?'true':'false'}}})
+ const data=enc({alg:'HS256',typ:'JWT'})+'.'+enc({iss:env.JWT_APP_ID,aud:'jitsi',sub:env.JWT_SUB||domain,room:r.id,iat:now,exp:now+3600,context:{user:{name:user.name,classRole:user.role,affiliation:user.role==='host'?'owner':'member',moderator:user.role==='host'?'true':'false'}}})
  return {domain,jwt:data+'.'+createHmac('sha256',secret).update(data).digest('base64url')}
 }
 const demo=readFileSync('index.html'),options=readFileSync('options.js')
@@ -96,7 +98,7 @@ http.createServer(async(req,res)=>{
  const issue=u=>{
   const video=ticket(r,u)
   if(video)db.prepare('INSERT INTO visits VALUES (?,?,?,?)').run(id,Date.now(),u.role,Number(b.guest===true&&!b.manager))
-  return send({role:u.role,name:r.name,config:mergeSettings(defaults().config,r.config),video})
+  return send({role:u.role,displayName:u.name,name:r.name,config:mergeSettings(defaults().config,r.config),video})
  }
  if(b.manager===true){
   if(!manager)fail(401)
@@ -112,6 +114,14 @@ http.createServer(async(req,res)=>{
  }
  if(!(sessions.get(sid)?.exp>Date.now()))fail(401)
  if(path==='/logout'){sessions.delete(sid);return send({})}
+ if(path==='/list'&&b.overview===true){
+  const disk=statfsSync(dbPath)
+  const classes=db.prepare('SELECT data FROM rooms').all().map(x=>JSON.parse(x.data))
+  return send({domain:new URL(origin).host,total:classes.length,active:classes.filter(r=>r.active!==false).length,
+   guests:classes.filter(r=>r.guest).length,accounts:classes.reduce((n,r)=>n+r.users.length,0),
+   visits:db.prepare('SELECT count(*) AS n FROM visits').get().n,
+   size:statSync(dbPath).size,capacity:disk.blocks*disk.bsize,free:disk.bavail*disk.bsize})
+ }
  if(path==='/list'&&b.preferences===true)return send(defaults())
  if(path==='/save'&&b.preferences===true){
   if(b.version!==defaults().version)fail(409)

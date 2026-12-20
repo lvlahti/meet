@@ -109,7 +109,23 @@ aside button.selected{color:var(--accent);background:var(--bg)}
  #entryForm button[type=submit]{width:100%;margin-top:8px}
  #entryForm h1{overflow-wrap:anywhere}
  input,select,button,textarea,option,input::placeholder{font-family:Vazirmatn,sans-serif}
- </style>
+ 
+.stats{border:1px solid var(--line);border-radius:13px;overflow:hidden;background:var(--card)}
+.stats table{width:100%;border-collapse:collapse;text-align:start}
+.stats caption{text-align:start;background:var(--hover);padding:25px 28px;font-size:17px;font-weight:600}
+.stats th,.stats td{border-top:1px solid var(--line);padding:18px 28px;text-align:start;overflow-wrap:anywhere}
+.stats th{width:29%;font-weight:400;color:var(--hint)}
+.stats tr:nth-child(odd){background:var(--bg)}
+.stats td{font-variant-numeric:tabular-nums}
+#equipment{width:min(100%,490px);max-width:100%}
+#equipment video{display:block;width:100%;aspect-ratio:16/9;background:#111;border-radius:12px;transform:scaleX(-1);object-fit:cover}
+#equipment label{display:flex;align-items:center;gap:10px}
+#equipment input{width:18px;height:18px}
+#equipment button{margin:4px}
+#equipment #deviceStatus{display:block}
+#equipment video:not(.playing){display:none}
+@media(max-width:640px){.stats th,.stats td,.stats caption{padding:14px}.stats th{width:48%}}
+</style>
 <header><div><span class=push><strong dir=ltr><svg viewBox="0 0 28 28" fill="currentColor" aria-hidden="true"><rect x="1" y="6" width="17" height="16" rx="5"/><path d="M20 11L27 7V21L20 17Z"/></svg>Meet</strong></span><button id=theme></button><button id=lang></button><button hidden id=logout></button></div></header>
 <div role=alert id=err></div><main id=app></main>
 <script src="/settings.js"></script><script>
@@ -246,6 +262,26 @@ function shell(active,title){
  document.body.classList.add('admin')
  app.innerHTML='<aside>'+['overview','rooms','people','tune'].map((p,i)=>'<button type=button class="'+(i===active?'selected':'')+'" onclick="navigate('+i+')">'+icon(p)+labels()[i]+'</button>').join('')+'</aside><section id=workspace><div class=crumb>'+t('مدیریت','Admin')+' &nbsp; / &nbsp; '+title+'</div><div id=content></div></section>'
 }
+
+async function overview(){
+ const d=await api('list',{overview:true})
+ if(!d||!$('stats'))return
+ const bytes=n=>{
+ const i=Math.min(4,Math.floor(Math.log2(Math.max(1,n))/10))
+ return '<bdi dir=ltr>'+formatNum(Number((n/1024**i).toFixed(2)))+' '+['B','KB','MB','GB','TB'][i]+'</bdi>'
+ }
+ const rows=[
+ [t('دامنهٔ سرویس','Service domain'),'<bdi>'+esc(d.domain)+'</bdi>'],
+ [t('تعداد کلاس‌ها','Classes'),formatNum(d.total)],
+ [t('کلاس‌های فعال','Enabled classes'),formatNum(d.active)],
+ [t('کلاس‌های دارای ورود مهمان','Guest-enabled classes'),formatNum(d.guests)],
+ [t('حساب‌های کلاس‌ها','Class accounts'),formatNum(d.accounts)],
+ [t('مجوزهای ورود صادرشده','Join tickets issued'),formatNum(d.visits)],
+ [t('حجم پایگاه داده','Database size'),bytes(d.size)],
+ [t('فضای دیسک محل ذخیره','Storage volume capacity'),bytes(d.capacity)],
+ [t('فضای باقی‌مانده','Available space'),bytes(d.free)]]
+ $('stats').innerHTML='<table><caption>'+t('آمار و وضعیت سرویس‌های شما','Service statistics and status')+'</caption><tbody>'+rows.map(([k,v])=>'<tr><th scope=row>'+k+'</th><td>'+v+'</td></tr>').join('')+'</tbody></table>'
+}
 function navigate(i){
  if($('editForm')?.dataset.dirty&&!confirm(t('تغییرات ذخیره نشده کنار گذاشته شود؟','Discard unsaved changes?')))return
  if(i===1)return list()
@@ -253,9 +289,8 @@ function navigate(i){
  page(()=>{
  shell(i,labels()[i])
  const users=rooms.flatMap((r,index)=>r.users.map(u=>({...u,index})))
- $('content').innerHTML='<h1>'+labels()[i]+'</h1>'+(i===0?[
- [t('کل کلاس‌ها','Total classes'),rooms.length],[t('کلاس‌های فعال','Enabled classes'),rooms.filter(r=>r.active!==false).length],[t('حساب‌های کلاس‌ها','Class accounts'),users.length]
- ].map(([k,v])=>'<article><div>'+k+'</div><b>'+formatNum(v)+'</b></article>').join(''):
+ if(i===0){$('content').innerHTML='<div class=stats id=stats aria-live=polite>…</div>';return overview()}
+ $('content').innerHTML='<h1>'+labels()[i]+'</h1>'+(
  users.map(u=>'<article><div><bdi>'+esc(u.name)+'</bdi><br><small>'+esc(rooms[u.index].name)+' · '+roleName(u.role)+'</small></div><button onclick="editor(rooms['+u.index+'],1)">'+t('مدیریت دسترسی','Manage access')+'</button></article>').join('')||'<p>'+t('هنوز حسابی ثبت نشده','No accounts yet')+'</p>')
  })
 }
@@ -496,8 +531,42 @@ async function hostJoin(roomId){
 }
 function enterRoom(roomId,result){
  if(!result.video){err.textContent=t('سرور تماس پیکربندی نشده است','Video server is not configured');return}
- sessionStorage.setItem('meet.class.'+roomId,JSON.stringify({jwt:result.video.jwt,name:result.name,config:result.config,lang:en?'en':'fa',expires:Date.now()+3590000}))
+
+ const config={...result.config},expires=Date.now()+3590000
+ let stream,version=0
+ function stop(){version++;stream?.getTracks().forEach(track=>track.stop());stream=null}
+ function proceed(){
+ stop()
+ if(expires<=Date.now())return location.reload()
+ sessionStorage.setItem('meet.class.'+roomId,JSON.stringify({jwt:result.video.jwt,name:result.name,role:result.role,config,lang:en?'en':'fa',expires}))
  location.assign('/'+roomId)
+ }
+ if(config.prejoin===false)return proceed()
+ document.body.classList.remove('admin')
+ window.addEventListener('pagehide',stop,{once:true})
+ page(()=>{
+ stop()
+ app.innerHTML='<form class=login id=equipment><h1>'+esc(result.name)+'</h1>'+
+ (config['prejoinConfig.hideDisplayName']?'':'<bdi>'+esc(result.displayName||'')+'</bdi>')+
+ '<video muted autoplay playsinline id=preview></video><label><input id=mic type=checkbox>'+t('میکروفون','Microphone')+'</label><label><input id=cam type=checkbox>'+t('دوربین','Camera')+'</label>'+
+ '<button type=button id=checkDevices>'+t('آزمایش صدا و تصویر','Test devices')+'</button><small id=deviceStatus role=status></small><button type=submit>'+t('ورود به کلاس','Join class')+'</button><button type=button id=backToEntry>'+t('بازگشت','Back')+'</button></form>'
+ const mic=$('mic'),cam=$('cam'),video=$('preview'),status=$('deviceStatus')
+ mic.checked=!config.startWithAudioMuted;cam.checked=!config.startWithVideoMuted
+ cam.disabled=config['button.camera']===false;mic.disabled=config['button.microphone']===false
+ $('backToEntry').onclick=()=>{stop();location.reload()}
+ async function check(){
+ stop();const request=version
+ video.classList.remove('playing');video.srcObject=null;status.textContent=''
+ if(!mic.checked&&!cam.checked){status.textContent=t('برای آزمایش، یک دستگاه را روشن کنید','Enable a device to test');return}
+ try{
+ const media=await navigator.mediaDevices.getUserMedia({audio:mic.checked,video:cam.checked})
+ if(request!==version||!video.isConnected){media.getTracks().forEach(x=>x.stop());return}
+ stream=media;video.srcObject=media;video.classList.toggle('playing',cam.checked);status.textContent=t('دسترسی به دستگاه برقرار شد','Device access granted')
+ }catch{if(request===version)status.textContent=t('دسترسی به دستگاه را در مرورگر بررسی کنید','Check browser permissions')}
+ }
+ mic.onchange=cam.onchange=$('checkDevices').onclick=check
+ $('equipment').onsubmit=e=>{e.preventDefault();config.startWithAudioMuted=!mic.checked;config.startWithVideoMuted=!cam.checked;proceed()}
+ })
 }
 async function join(){
  const r=await api('info',{id})

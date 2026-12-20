@@ -2,13 +2,13 @@ FROM ghcr.io/jitsi/web:stable-11509-2
 USER root
 WORKDIR /usr/share/jitsi-meet
 COPY portal.html classroom.html
-COPY settings.js classroom.js Vazirmatn.woff2 OFL.txt ./
+COPY settings.js classroom.js live.js live.css Vazirmatn.woff2 OFL.txt ./
 COPY classroom.conf /defaults/classroom.conf
 COPY .runtime/entry.html index.html
 RUN set -eu; grep -q 'src="/classroom.js"' index.html; \
     grep -q 'nginx-custom' /defaults/meet.conf; \
     sed -i '/nginx-custom/r /defaults/classroom.conf' /defaults/meet.conf; \
     grep -q 'classroom.html' /defaults/meet.conf; \
-    chmod 644 settings.js index.html classroom.html classroom.js Vazirmatn.woff2 OFL.txt /defaults/meet.conf
+    chmod 644 settings.js index.html classroom.html classroom.js live.js live.css Vazirmatn.woff2 OFL.txt /defaults/meet.conf
 WORKDIR /
 USER s6

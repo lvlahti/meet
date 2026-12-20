@@ -75,6 +75,11 @@ grep -q 'function enterRoom' "$D/class.check"
 curl -fsS "$web/012345678901234567890123456789012345678901234567" -o "$D/native.check"
 grep -q 'src="/classroom.js"' "$D/native.check"
 grep -q 'libs/app.bundle' "$D/native.check"
+grep -q 'src="/live.js"' "$D/native.check"
+curl -fsS "$web/live.js" -o "$D/live.check"
+grep -q 'function workspace' "$D/live.check"
+curl -fsS "$web/live.css" -o "$D/style.check"
+grep -q 'meet-live' "$D/style.check"
 dc exec -T prosody sh -c 'test -f /prosody-plugins/mod_token_affiliation.lua'
 if (("${#extra[@]}")); then
  curl -fsS "$web/config.js" -o "$D/config.check"

@@ -1,0 +1,69 @@
+@font-face{font-family:MeetUI;src:url(/Vazirmatn.woff2) format('woff2');font-display:swap}
+.meet-live{--bg:#101112;--card:#202124;--line:#35373b;--ink:#f1f3f4;--muted:#bdc1c6;--accent:#a8c7fa;--hover:#303134;background:var(--bg)!important}
+.meet-live.meet-light{--bg:#edf0f4;--card:white;--line:#dde2eb;--ink:#202124;--muted:#586272;--accent:#1757ae;--hover:#eff4fa}
+.meet-room,.meet-room *{font:14px MeetUI,Arial,sans-serif!important;box-sizing:border-box;color:var(--ink)}
+.meet-room [hidden]{display:none!important}
+.meet-room{position:absolute;inset:0;pointer-events:none}
+.meet-head,.meet-panel,.meet-menu{background:var(--card);pointer-events:auto}
+.meet-head,.meet-h,.meet-user,.meet-composer{display:flex;align-items:center;gap:10px}
+.meet-head{position:absolute;inset:0 0 auto;height:62px;padding:0 18px;border-bottom:1px solid var(--line);z-index:150}
+.meet-head strong{font:bold 20px Arial!important;letter-spacing:-.6px}
+.meet-head b{margin-inline-end:auto;max-width:calc(50% - 275px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.meet-room button,.meet-room select,.meet-room input,.meet-room textarea{border:0;background:transparent;border-radius:8px;padding:6px;cursor:pointer;min-width:0}
+.meet-room button{min-width:30px;color:var(--muted)}
+.meet-room button:hover,.meet-room select,.meet-room input{background:var(--hover);color:var(--ink)}
+.meet-room button:focus-visible,.meet-room select:focus-visible,.meet-room input:focus-visible{outline:2px solid var(--accent)}
+.meet-menu{position:absolute;inset-inline-end:12px;top:50px;display:grid;padding:8px;box-shadow:0 8px 24px #0005;border-radius:12px;border:1px solid var(--line);max-height:70vh;overflow:auto}
+.meet-menu button{text-align:start;padding:9px 16px}
+.meet-desk{position:absolute;inset:66px 4px 4px;direction:ltr}
+.meet-panel{position:absolute;border:4px solid var(--bg);border-radius:15px;display:flex;flex-direction:column;direction:rtl}
+.meet-room[dir=ltr] .meet-panel{direction:ltr}
+.meet-h{height:39px;flex:none;border-bottom:1px solid var(--line);padding:0 10px;cursor:move;touch-action:none;user-select:none;gap:4px}
+.meet-h b{flex:1;font-weight:600!important;text-align:start}
+.meet-h span,.meet-room small{color:var(--muted);font-size:12px!important}
+.meet-body{flex:1;min-height:0;overflow:auto;text-align:start;border-radius:0 0 10px 10px}
+.meet-body>small{display:block;padding:12px 15px 3px}
+.meet-user{padding:6px 15px}
+.meet-user bdi{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.meet-room i{display:grid;place-items:center;background:#384c6d;color:white;border-radius:50%;width:32px;height:32px;flex:none}
+.meet-user.speaking i,.meet-tile.speaking{box-shadow:inset 0 0 0 2px var(--accent)}
+.meet-panel:nth-child(2) .meet-body{background:#08090a}
+.meet-panel:nth-child(3) .meet-body{display:flex;padding:8px;gap:8px}
+.meet-tile{position:relative;flex:0 0 auto;aspect-ratio:16/10;border-radius:8px;background:#141517;display:grid;place-items:center;overflow:hidden}
+.meet-tile video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.meet-tile bdi{position:absolute;bottom:4px;right:6px;background:#0008;color:white;padding:0 6px;border-radius:4px;font-size:12px!important}
+.meet-panel:nth-child(4) .meet-body{display:flex;flex-direction:column}
+.meet-messages{flex:1;overflow:auto;padding:12px 16px;overflow-wrap:anywhere;white-space:pre-wrap}
+.meet-messages div{margin-bottom:10px}
+.meet-messages bdi,.meet-composer button{color:var(--accent);font-weight:bold!important}
+.meet-composer{padding:8px;border-top:1px solid var(--line)}
+.meet-composer input{flex:1;padding:9px;cursor:text}
+.meet-room textarea{width:100%;height:100%;resize:none;cursor:text}
+.meet-panel:has(.edge:hover),.meet-panel.moving{box-shadow:inset 0 0 0 1px var(--accent)}
+#videoconference_page.meet-live #videospace{position:absolute!important;inset:0!important;transform-origin:0 0;transform:var(--meet-transform)!important;z-index:var(--meet-layer)!important;transition:none!important}
+.meet-session .watermark,.meet-live .subject{display:none!important}
+.meet-session #videoconference_page:not(.meet-live) #videospace,.meet-session #videoconference_page:not(.meet-live) #new-toolbox{visibility:hidden}
+.meet-session #videoconference_page:not(.meet-live){background:#101112}
+.meet-session #videoconference_page:not(.meet-live)::before{content:'Meet';font:600 22px MeetUI,Arial;color:white;position:absolute;inset:46% 0 auto;text-align:center;pointer-events:none}
+.meet-session :is(#chat_container,#participants-pane,.participants_pane,.overflow-menu){background-color:#202124;border-color:#35373b}
+.meet-live .toolbox-content-items{border-radius:12px;background:#202124}
+.meet-live .toolbox-content-items .toolbox-icon{border-radius:12px!important}
+.meet-live .toolbox-content-items .toolbox-icon:hover{outline:1px solid #92969e}
+.meet-live #new-toolbox{position:absolute!important;top:5px!important;bottom:auto!important;z-index:151!important;pointer-events:none!important;transition:none!important;transform:none!important}
+.meet-live #new-toolbox .toolbox-content{margin:0!important;pointer-events:none}
+.meet-live #new-toolbox .toolbox-content-wrapper{pointer-events:auto;background:#202124!important;border-radius:12px!important}
+.meet-live .details-container{top:auto!important;bottom:9px!important;left:12px!important;right:auto!important;pointer-events:none}
+.meet-room.compact .meet-head{height:50px;top:55px}
+.meet-room.compact .meet-head b{max-width:32%}
+.meet-room.compact .meet-desk{top:107px}
+.meet-room.compact .edge,.meet-room.compact .meet-h span{display:none}
+.meet-room .edge{position:absolute;touch-action:none;z-index:2;user-select:none}
+.meet-room .edge.n,.meet-room .edge.s{left:8px;right:8px;height:11px;cursor:ns-resize}
+.meet-room .edge.e,.meet-room .edge.w{top:8px;bottom:8px;width:11px;cursor:ew-resize}
+.meet-room .edge.n{top:-4px}.meet-room .edge.s{bottom:-4px}.meet-room .edge.w{left:-4px}.meet-room .edge.e{right:-4px}
+.meet-room .edge.corner{width:16px;height:16px}
+.meet-room .nw,.meet-room .ne{top:-4px}.meet-room .sw,.meet-room .se{bottom:-4px}.meet-room .nw,.meet-room .sw{left:-4px}.meet-room .ne,.meet-room .se{right:-4px}
+.meet-room .nw,.meet-room .se{cursor:nwse-resize}.meet-room .ne,.meet-room .sw{cursor:nesw-resize}
+.meet-room .guide{position:absolute;pointer-events:none;background:var(--accent);z-index:800000}
+.meet-room .guide.x{width:2px;top:0;bottom:0}
+.meet-room .guide.y{height:2px;left:0;right:0}
