@@ -86,6 +86,15 @@ try{
  assert.equal(self,JSON.parse(Buffer.from(participant.video.jwt.split('.')[1],'base64url')).context.user.id)
  assert.deepEqual(Object.values(members[self].rights),Array(5).fill(false))
  const change={targets:[self],permission:'documents',enabled:true}
+ const request=await share(participant.access,'screen-request')
+ assert.equal(request.members[self].screenRequested,true)
+ assert.equal(request.members[self].rights.desktop,false)
+ assert.equal((await share(teacher.access,'rights')).members[self].screenRequested,true)
+ for(const enabled of [false,true,false]){
+  const result=await share(teacher.access,'rights-set',{...change,permission:'desktop',enabled})
+  assert.equal(result.members[self].screenRequested,false)
+  assert.equal(result.members[self].rights.desktop,enabled)
+ }
  await share(participant.access,'rights-set',change,{},403)
  await share(participant.access,'board-request',{},{},403)
  await share(teacher.access,'rights-set',change)

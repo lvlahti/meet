@@ -84,7 +84,7 @@ export async function content(req,res,read,send){
  for await(const chunk of req){size+=chunk.length;if(size>768*1024)fail(413);parts.push(chunk)}
  const data=Buffer.concat(parts)
  const args=cmd==='chunk'?{}:JSON.parse(data.toString())
- if(cmd==='rights'||cmd==='rights-set'||cmd==='board-request'){
+ if(cmd==='rights'||cmd==='rights-set'||cmd==='board-request'||cmd==='screen-request'){
   const peers=[...grants.values()].filter(x=>x.room===id&&x.version===g.version&&x.until>Date.now())
   if(cmd==='rights-set'){
    if(!g.host)fail(403)
@@ -93,6 +93,7 @@ export async function content(req,res,read,send){
    const ids=new Set(targets),selected=peers.filter(x=>ids.has(x.member)&&!x.host)
    if(selected.length!==ids.size)fail(409)
    for(const x of selected){
+    if(permission==='desktop'||permission==='presenter')x.screenUntil=0
     if(permission==='presenter'){
      x.write=enabled
      for(const k of capabilities)x.rights[k]=enabled||x.defaults[k]
@@ -109,8 +110,13 @@ export async function content(req,res,read,send){
    if(!g.rights.board)fail(403)
    g.boardRequest=Date.now()
   }
+  if(cmd==='screen-request'){
+   if(g.rights.desktop)fail(409)
+   if(!(g.screenUntil>Date.now()))g.screenUntil=Date.now()+120000
+  }
   const members={}
-  for(const x of peers)members[x.member]={role:x.host?'host':x.write?'presenter':'participant',rights:x.rights}
+  for(const x of peers)members[x.member]={role:x.host?'host':x.write?'presenter':'participant',rights:x.rights,
+   screenRequested:(x===g||g.host)&&x.screenUntil>Date.now()}
   return send({self:g.member,members,boardRequest:g.host?Math.max(0,...peers.map(x=>x.boardRequest||0)):0})
  }
  if(cmd.startsWith('poll-'))return send(survey(cmd,g,token,args))

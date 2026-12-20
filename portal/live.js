@@ -214,7 +214,7 @@ function workspace(page,store,conf){
  openPanel(k)
  if(k===7)startBoard()
  if(k===8)openPolls()
- if(k===6&&!screenStream&&allowed('desktop'))toggleScreenShare()
+ if(k===6&&!screenStream&&shareMode()==='ready')toggleScreenShare()
  })
  add.dataset.panel=String(k)
  menu.append(add)
@@ -388,21 +388,64 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  }
  const timer=ticket.access?setInterval(poll,2000):null
  poll()
- function toggleScreenShare(){
- if(!mine('desktop')){notice(t('اشتراک صفحه نیاز به اجازه میزبان دارد','Screen sharing needs host permission'));return}
- // Invoke Jitsi's registered startScreenShareFlow handler within the user gesture.
+ const share=button(names[6],toggleScreenShare)
+ share.className='meet-share-action'
+ screenBox.append(share)
+ screenHint.setAttribute('role','status')
+ let sharingError='',shareTimeout,requestBusy=false
+ function desktopAction(){
  const shortcuts=store.getState()['features/keyboard-shortcuts']?.shortcuts
- const action=Array.from(shortcuts?.values?.()||[]).find(s=>s.helpDescription==='keyboardShortcuts.toggleScreensharing')
- if(typeof action?.handler!=='function'){
- screenHint.textContent=t('فرمان اشتراک صفحه آماده نیست. از آیکون بالا استفاده کنید.','Sharing command unavailable. Use the toolbar icon.')
+ return Array.from(shortcuts?.values?.()||[]).find(s=>s.helpDescription==='keyboardShortcuts.toggleScreensharing')?.handler
+ }
+ function shareMode(){
+ if(screenStream)return screen.meetLocal?'stop':'watch'
+ if(!allowed('desktop'))return 'disabled'
+ if(!mine('desktop'))return policy.members[policy.self]?.screenRequested?'pending':'request'
+ const state=store.getState(),av=state['features/av-moderation']
+ if(av?.desktopModerationEnabled&&!av.desktopUnmuteApproved&&state['features/base/participants']?.local?.role!=='moderator')return 'sync'
+ return typeof desktopAction()==='function'?'ready':'missing'
+ }
+ function showShare(){
+ const mode=shareMode()
+ const hints={
+ disabled:t('اشتراک صفحه در تنظیمات این کلاس غیرفعال است.','Screen sharing is disabled for this class.'),
+ request:t('برای اشتراک صفحه به اجازهٔ میزبان نیاز دارید.','Ask the host for permission to share your screen.'),
+ pending:t('درخواست ارسال شد. منتظر پاسخ میزبان باشید.','Request sent. Waiting for the host.'),
+ sync:t('مجوز دارید. در انتظار تأیید سرویس جلسه هستید.','Permission granted. Waiting for the meeting service.'),
+ missing:t('فرمان اشتراک آماده نیست. از آیکون نوار بالا استفاده کنید.','Sharing command unavailable. Try the toolbar.'),
+ ready:sharingError||t('یک پنجره، برگه یا کل صفحه را انتخاب کنید.','Choose a window, tab or screen.')
+ }
+ share.hidden=!['request','ready','stop'].includes(mode)
+ share.disabled=requestBusy
+ const hint=hints[mode]||''
+ if(screenHint.textContent!==hint)screenHint.textContent=hint
+ screenHint.hidden=!hint
+ const label=mode==='request'?t('درخواست دسترسی از میزبان','Ask host for permission'):mode==='stop'?t('توقف اشتراک','Stop sharing'):names[6]
+ if(share.textContent!==label)share.textContent=label
+ }
+ async function toggleScreenShare(){
+ const mode=shareMode()
+ if(mode==='request'){
+ if(requestBusy||rightsBusy){notice(t('کمی صبر کنید','Please wait'));return}
+ requestBusy=rightsBusy=true;showShare()
+ try{applyRights(await rpc('screen-request'))}
+ catch{notice(t('درخواست ارسال نشد. دوباره تلاش کنید.','Request failed. Please retry.'))}
+ finally{requestBusy=rightsBusy=false;showShare()}
  return
  }
- screenHint.textContent=t('هنوز صفحه‌ای به اشتراک گذاشته نشده','No screen is shared')
- action.handler()
+ if(mode!=='ready'&&mode!=='stop'){showShare();return}
+ const action=desktopAction()
+ if(!action){notice(t('از نوار مرورگر اشتراک را متوقف کنید.','Stop sharing from your browser.'));return}
+ clearTimeout(shareTimeout)
+ sharingError=''
+ try{
+ const result=action()
+ if(mode==='ready')shareTimeout=setTimeout(()=>{
+ if(!screenStream&&!disposed){sharingError=t('اشتراک شروع نشد. انتخاب صفحه و مجوز مرورگر را بررسی کنید.','Sharing has not started. Check the browser picker and permissions.');showShare()}
+ },12000)
+ await result
+ }catch{notice(t('اجرای فرمان اشتراک ممکن نشد.','Unable to start or stop sharing.'))}
  }
- const share=button(t('اشتراک صفحه','Share screen'),toggleScreenShare)
- if(allowed('desktop'))screenBox.append(share)
- share.className='meet-share-action'
  for(const [label,accept] of [
  [t('سند و اسلاید','Documents and slides'),'.pdf,.doc,.docx,.ppt,.pptx,.pps,.ppsx,.xls,.xlsx,.odt,.odp,.ods,.txt,.csv,.rtf'],
  [t('تصویر','Image'),'.jpg,.jpeg,.png,.webp,.gif'],
@@ -429,7 +472,8 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  }
  function refreshContent(state,tracks){
  const desktops=tracks.filter(tr=>!tr.muted&&tr.mediaType!=='audio'&&(tr.mediaType==='screenshare'||tr.videoType==='desktop'||tr.jitsiTrack?.getVideoType?.()==='desktop'))
- const desktop=desktops.find(tr=>tr.local)||desktops[0]
+ const localDesktop=conf.getLocalTracks?.()?.find(x=>x.getVideoType?.()==='desktop'&&!x.isMuted?.()&&x.getTrack?.()?.readyState!=='ended')
+ const desktop=desktops.find(tr=>tr.local)||(localDesktop?{local:true,jitsiTrack:localDesktop}:desktops[0])
  const track=desktop?.jitsiTrack
  const source=track?.getOriginalStream?.()||desktop?.getOriginalStream?.()||track?.getStream?.()||null
  if((source||track||null)!==screenStream||screen.meetTrack!==track){
@@ -438,6 +482,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  screen.meetTrack?.detach?.(screen)
  screen.meetTrack=track
  screenStream=source||track||null
+ clearTimeout(shareTimeout);sharingError=""
  screen.srcObject=null
  if(track?.attach){try{track.attach(screen)}catch{screenHint.textContent=t('نمایش تصویر ممکن نشد','Screen preview failed')}}
  if(!screen.srcObject&&source)screen.srcObject=source
@@ -445,8 +490,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  updateStage()
  if(started)openPanel(6)
  }
- share.hidden=!mine('desktop')||!!screenStream&&!desktop?.local
- share.textContent=screenStream?t('توقف اشتراک','Stop sharing'):t('اشتراک صفحه','Share screen')
+ showShare()
  const special=state['features/whiteboard']?.isOpen||state['features/etherpad']?.editing||!!state['features/shared-video']?.videoUrl
  nativeSlot=state['features/whiteboard']?.isOpen?7:1
  if(special&&!previousSpecial&&panels[nativeSlot].hidden&&!mobile)openPanel(nativeSlot)
@@ -455,7 +499,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  if(special)fit()
  }
  function closeContent(){
- disposed=true;clearInterval(timer);release()
+ disposed=true;clearTimeout(shareTimeout);clearInterval(timer);release()
  screen.meetTrack?.detach?.(screen);screen.srcObject=null;page.classList.remove('meet-special','meet-board')
  if(!changingRoom&&currentFile?.mine)rpc('stop',{key:currentFile.key}).catch(()=>{})
  }
@@ -667,6 +711,11 @@ const rightsNames={audio:t('میکروفون','Microphone'),video:t('دوربی�
  if(disposed)return
  const old=policy.members[policy.self],self=data.members[data.self]
  if(!self)return
+ if(isHost()){
+ for(const p of roster)if(!p.local&&data.members[member(p)]?.screenRequested&&!profile(p)?.screenRequested){
+ notice(who(p)+t(' درخواست اشتراک صفحه دارد. روی نامش کلیک کنید.',' requested screen sharing. Click their name.'))
+ }
+ }
  policy=data
  if(old){
  const changes=Object.keys(rightsNames).filter(k=>old.rights[k]!==self.rights[k])
@@ -760,10 +809,11 @@ const rightsNames={audio:t('میکروفون','Microphone'),video:t('دوربی�
  if(p)context.append(button(role(p)===1?t('تبدیل به شرکت‌کننده','Make participant'):t('تبدیل به ارائه‌دهنده','Make presenter'),()=>change('presenter',role(p)!==1)))
  for(const [k,label] of Object.entries(rightsNames)){
  const line=node('div','meet-right-line'),amount=targets.filter(x=>permission(x,k)).length
- line.append(node('span','',label))
+ const requested=k==='desktop'&&p&&profile(p)?.screenRequested
+ line.append(node('span','',requested?t('درخواست اشتراک صفحه','Screen request'):label))
  for(const enabled of [true,false]){
  const action=button(enabled?t('فعال','Allow'):t('بسته','Deny'),()=>change(k,enabled))
- action.disabled=enabled?amount===targets.length:amount===0
+ action.disabled=!requested&&(enabled?amount===targets.length:amount===0)
  action.setAttribute('aria-pressed',String(action.disabled));line.append(action)
  }
  context.append(line)
@@ -1053,7 +1103,7 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  const unmuted=new Set(tracks.filter(x=>x.mediaType==='audio'&&!x.muted&&!x.jitsiTrack?.isMuted?.()).map(x=>x.local?participants.local?.id:x.participantId))
  const micState=p=>ticket.access&&!permission(p,'audio')?'':unmuted.has(p.id)?'on':
  (ticket.access||!mod.audioModerationEnabled||p.role==='moderator'||(p.local?mod.audioUnmuteApproved:mod.audioWhitelist?.[p.id]))?'muted':''
- const hash=JSON.stringify(all.map(p=>[p.id,who(p),role(p),p.raisedHandTimestamp,micState(p),canSend(state,p),conf.getParticipantById?.(p.id)?.getProperty?.('meetChatColor')]))
+ const hash=JSON.stringify(all.map(p=>[p.id,who(p),role(p),p.raisedHandTimestamp,profile(p)?.screenRequested,micState(p),canSend(state,p),conf.getParticipantById?.(p.id)?.getProperty?.('meetChatColor')]))
  if(hash!==prevRoster){
  prevRoster=hash;people.replaceChildren();microphones.clear()
  ;[t('میزبان','Hosts'),t('ارائه‌دهنده','Presenters'),t('شرکت‌کننده','Participants')].forEach((label,index)=>{
@@ -1081,6 +1131,7 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  status.append(icon)
  }
  if(p.raisedHandTimestamp)status.append(statusIcon('hand',t('دست بالا','Hand raised'),'<path d="M7 13V5a1.5 1.5 0 0 1 3 0v6V3a1.5 1.5 0 0 1 3 0v8-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v9a7 7 0 0 1-12 5l-5-7q0-3 3-2z"/>'))
+ if(isHost()&&profile(p)?.screenRequested)status.append(statusIcon('hand',t('درخواست اشتراک صفحه','Screen sharing requested'),'<rect x="2" y="3" width="20" height="15" rx="2"/><path d="M8 21h8M12 14V7m-4 4 4-4 4 4"/>'))
  if(status.childElementCount)row.append(status)
  people.append(row)
  }
