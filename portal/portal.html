@@ -131,6 +131,36 @@ async function list(){
  page(dashboard)
 }
 const link=i=>location.origin+'/class/'+rooms[i].id
+const check=(key,label,checked=false)=>'<label><input type="checkbox" id="'+key+'" '+(checked?'checked':'')+'> '+label+'</label>'
+function member(user={role:'participant'}){
+ const row=document.createElement('div')
+ row.className='member'
+ const username=document.createElement('input')
+ username.required=true
+ username.maxLength=64
+ username.value=user.name||''
+ username.placeholder=t('نام کاربری','Username')
+ username.setAttribute('aria-label',username.placeholder)
+ const password=document.createElement('input')
+ password.type='password'
+ password.autocomplete='new-password'
+ password.required=!user.name
+ password.minLength=10
+ password.placeholder=user.name?t('رمز جدید','New password'):t('رمز عبور','Password')
+ password.setAttribute('aria-label',password.placeholder)
+ const role=document.createElement('select')
+ role.setAttribute('aria-label',t('نقش','Role'))
+ for(const [value,label] of [['host',t('میزبان','Host')],['presenter',t('ارائه‌دهنده','Presenter')],['participant',t('شرکت‌کننده','Participant')]]){
+  role.add(new Option(label,value,false,user.role===value))
+ }
+ const remove=document.createElement('button')
+ remove.type='button'
+ remove.textContent='×'
+ remove.setAttribute('aria-label',t('حذف حساب','Remove account'))
+ remove.onclick=()=>row.remove()
+ row.append(username,password,role,remove)
+ $('members').append(row)
+}
 function editor(r={users:[{role:'host'}],config:{prejoin:true,startWithAudioMuted:true,startWithVideoMuted:true}}){
  let count
  page(()=>{
