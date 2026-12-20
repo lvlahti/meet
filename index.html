@@ -13,6 +13,20 @@
 
     <link rel="apple-touch-icon" href="images/apple-touch-icon.png">
     <link rel="stylesheet" href="css/all.css">
+    <link rel="preload" href="/Vazirmatn.woff2" as="font" type="font/woff2" crossorigin>
+    <style>
+      @font-face {
+        font-family: Vazirmatn;
+        src: url("/Vazirmatn.woff2") format("woff2");
+        font-weight: 100 900;
+        font-display: swap;
+        unicode-range: U+0600-06FF,U+0750-077F,U+0870-089F,U+08A0-08FF,U+200C-200F,U+FB50-FDFF,U+FE70-FEFF;
+      }
+      body,body :is(div,span,p,a,label,b,strong,small,em,li,h1,h2,h3,h4,h5,h6,button,input,textarea,select,option,legend,td,th,summary,[contenteditable],svg text):not([class^="icon-"]):not([class*=" icon-"]),
+      body input::placeholder,body textarea::placeholder {
+        font-family: Vazirmatn, Inter, Arial, sans-serif !important;
+      }
+    </style>
     <!--#include virtual="fonts.html"-->
     <link rel="manifest" id="manifest-placeholder">
 

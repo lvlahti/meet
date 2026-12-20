@@ -1,6 +1,6 @@
 <!doctype html><html lang=fa dir=rtl><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Meet</title>
 <style>
-@font-face{font-family:Vazirmatn;src:url(/Vazirmatn.woff2)}
+@font-face{font-family:Vazirmatn;src:url(/Vazirmatn.woff2) format("woff2");font-weight:100 900;font-display:swap}
 :root{color-scheme:dark}
 .light{color-scheme:light}
 *{box-sizing:border-box}body{margin:auto;background:var(--bg);color:var(--text);font:15px/1.7 Vazirmatn,sans-serif}header,.row,article{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{padding:16px 5%;border-bottom:1px solid var(--line)}strong{font-size:24px;letter-spacing:-1px}strong:before{content:'◈ ';color:var(--accent)}.push,strong,h1,article div{margin-inline-end:auto}main{max-width:880px;margin:6vh auto;padding:0 18px}form,article{background:var(--card);border:1px solid var(--line);border-radius:17px;padding:22px;margin:14px auto}form{max-width:690px}.login{max-width:410px;margin-top:13vh}button,input,select{font:inherit;background:transparent;border:1px solid var(--line);border-radius:9px;color:inherit;padding:8px 14px}button,summary{cursor:pointer}button:hover{border-color:var(--accent)}button[type=submit],.primary{background:var(--accent);border-color:transparent;color:white}input:not([type=checkbox]),select{background:var(--bg);min-width:0;width:100%}label{display:block;margin:13px 0}input[type=checkbox]{accent-color:var(--accent)}small,p{color:var(--hint)}details{border-block:1px solid var(--line);padding:15px 0}h1{font-size:24px}h2{font-size:17px}.member{display:grid;grid-template-columns:1fr 1fr 145px auto;gap:7px;margin:10px 0}#err{color:#ff816e;text-align:center;position:sticky;top:0;background:var(--bg)}#call{height:calc(100dvh - 85px)}main:has(#call){margin:0;max-width:none;padding:0}b,article{overflow-wrap:anywhere}
@@ -102,7 +102,14 @@ aside button.selected{color:var(--accent);background:var(--bg)}
 .box>.sheet{padding-top:16px}
 #editForm .group:first-child{border-top:0}
 @media(max-width:600px){.tools{padding:12px 12px 0;gap:4px}.tools button{font-size:11px}.strip .tab{font-size:13px}.pref{grid-template-columns:minmax(0,1fr) 124px}}
-</style>
+
+ .joinModes{display:flex;gap:4px;background:var(--bg);padding:4px;border-radius:10px;margin:16px 0}
+ .joinModes button{flex:1;border-color:transparent;color:var(--hint)}
+ .joinModes button[aria-pressed=true]{background:var(--card);color:var(--accent);border-color:var(--line)}
+ #entryForm button[type=submit]{width:100%;margin-top:8px}
+ #entryForm h1{overflow-wrap:anywhere}
+ input,select,button,textarea,option,input::placeholder{font-family:Vazirmatn,sans-serif}
+ </style>
 <header><div><span class=push><strong dir=ltr><svg viewBox="0 0 28 28" fill="currentColor" aria-hidden="true"><rect x="1" y="6" width="17" height="16" rx="5"/><path d="M20 11L27 7V21L20 17Z"/></svg>Meet</strong></span><button id=theme></button><button id=lang></button><button hidden id=logout></button></div></header>
 <div role=alert id=err></div><main id=app></main>
 <script src="/settings.js"></script><script>
@@ -168,14 +175,15 @@ $('lang').onclick=()=>{if(live&&!confirm(t('برای تغییر زبان از ت
  const old=[...app.querySelectorAll('input,select')].map(x=>[x.value,x.checked])
  en=!en;localStorage.locale=en?'en':'fa';prefs();err.textContent=''
  if(live)return location.reload()
- if(view){const open=app.querySelector("details")?.open;view();if(open)app.querySelector("details").open=true;app.querySelectorAll('input,select').forEach((x,i)=>{if(old[i])[x.value,x.checked]=old[i]});$("asGuest")?.onchange();$("filter")?.oninput();$("slug")?.oninput()}}
+ if(view){const open=app.querySelector("details")?.open;view();if(open)app.querySelector("details").open=true;app.querySelectorAll('input,select').forEach((x,i)=>{if(old[i])[x.value,x.checked]=old[i]});$("filter")?.oninput();$("slug")?.oninput()}}
 prefs()
 async function api(path,data={}){
  const res=await fetch('/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
  if(res.status===401){login();return}
  if(res.status===422)throw Error(t('پیوند قبلاً استفاده شده','Link already taken'))
+ if(res.status===412)throw Error(t('رمز مشترک کلاس درست نیست','Incorrect room password'))
  if(res.status===423)throw Error(t('کلاس غیرفعال است','Class disabled'))
- if(res.status===404)throw Error(t('کلاس پیدا نشد','Class not found'))
+ if(res.status===404)throw Error(t('کلاس پیدا نشد. لینک کپی‌شده از فهرست کلاس‌ها را از میزبان بگیرید.','Class not found. Ask the host for the link from the class list.'))
  if(!res.ok)throw Error(res.status===403?t('اطلاعات ورود درست نیست.','Invalid credentials.'):res.status===409?t('کلاس تغییر کرده، دوباره بارگذاری کنید.','Class changed. Reload.'):res.status===429?t('یک دقیقه صبر کنید.','Try again in a minute.'):t('اطلاعات، نام‌های تکراری و نقش میزبان را بررسی کنید.','Check fields, duplicate names and host role.'))
  return res.json()
 }
@@ -494,13 +502,46 @@ function enterRoom(roomId,result){
 async function join(){
  const r=await api('info',{id})
  if(!r.active)return page(()=>app.textContent=t('کلاس غیرفعال است','Class disabled'))
+ let guest=r.guest===true
  page(()=>{
- app.innerHTML='<form class=login><h1>'+esc(r.name)+'</h1>'+(r.guest?check('asGuest',t('ورود به عنوان مهمان','Join as guest')):'')+'<label>'+t('نام کاربری یا نام مهمان','Username or guest name')+'<input id=user maxlength=64 required></label><label id=pLabel>'+t('رمز حساب','Account password')+pass('pwd')+'</label>'+(r.password?'<label>'+t('رمز کلاس','Room password')+pass('rp','required')+'</label>':'')+'<button type=submit>'+t('ورود به کلاس','Join class')+'</button></form>'
- if(r.guest)$('asGuest').onchange=()=>$('pLabel').hidden=$('asGuest').checked
- app.firstChild.onsubmit=async e=>{e.preventDefault()
- const result=await api('join',{id:r.id,name:$('user').value,password:$('pwd').value,guest:$('asGuest')?.checked,roomPass:$('rp')?.value})
- enterRoom(r.id,result)}
-
+ app.innerHTML=`<form class=login id=entryForm>
+ <h1><bdi>${esc(r.name)}</bdi></h1>
+ ${r.guest?'<div class=joinModes><button type=button id=guestMode>'+t('مهمان','Guest')+'</button><button type=button id=accountMode>'+t('حساب کلاس','Class account')+'</button></div>':''}
+ <label id=guestLabel>${t('نام نمایشی','Display name')}<input id=displayName autocomplete=off maxlength=64></label>
+ <div id=credentials><label>${t('نام کاربری کلاس','Class username')}<input id=user name=username autocomplete=username maxlength=64></label>
+ <label>${t('رمز حساب کلاس','Class account password')}<input type=password id=pwd autocomplete=current-password></label></div>
+ ${r.password?'<label>'+t('رمز مشترک کلاس','Room password')+pass('rp','required')+'<small>'+t('این رمز برای همه از جمله مهمان‌ها لازم است','Required for everyone including guests')+'</small></label>':''}
+ <button type=submit id=submitJoin></button></form>`
+ function mode(next){
+ guest=next
+ err.textContent=''
+ $('guestLabel').hidden=!guest
+ $('credentials').hidden=guest
+ for(const el of [$('user'),$('pwd')]){el.disabled=guest;el.required=!guest}
+ $('displayName').disabled=!guest
+ $('displayName').required=guest
+ if(r.guest){
+ $('guestMode').setAttribute('aria-pressed',String(guest))
+ $('accountMode').setAttribute('aria-pressed',String(!guest))
+ }
+ $('submitJoin').textContent=guest?t('ورود به‌عنوان مهمان','Join as guest'):t('ورود به کلاس','Join class')
+ }
+ if(r.guest){
+ $('guestMode').onclick=()=>mode(true)
+ $('accountMode').onclick=()=>mode(false)
+ }
+ mode(guest)
+ $('entryForm').onsubmit=async e=>{
+ e.preventDefault()
+ const submit=$('submitJoin')
+ const name=$(guest?'displayName':'user').value.trim()
+ if(!name){err.textContent=t('نام را وارد کنید','Enter a name');return}
+ submit.disabled=true
+ try{
+ const result=await api('join',{id:r.id,name,guest,password:guest?'':$('pwd').value,roomPass:$('rp')?.value})
+ if(result)enterRoom(r.id,result)
+ }finally{submit.disabled=false}
+ }
  })
 }
 isClass?join():list()

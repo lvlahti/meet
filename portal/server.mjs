@@ -70,7 +70,12 @@ http.createServer(async(req,res)=>{
  const b=JSON.parse(raw),sid=req.headers.cookie?.match(/(?:^|; )meet=([a-f0-9]+)/)?.[1]
  const id=typeof b.id==='string'?b.id:'',r=read(id)
  if(path==='/info'){
-  const room=r||JSON.parse(db.prepare("SELECT data FROM rooms WHERE json_extract(data,'$.slug')=?").get(id.toLowerCase())?.data||'null')
+  let room=r||JSON.parse(db.prepare("SELECT data FROM rooms WHERE json_extract(data,'$.slug')=?").get(id.toLowerCase())?.data||'null')
+  // Title fallback is restricted to a signed-in administrator. Random links stay private.
+  if(!room&&sessions.get(sid)?.exp>Date.now()){
+   const matches=db.prepare("SELECT data FROM rooms WHERE lower(json_extract(data,'$.name'))=? LIMIT 2").all(id.toLowerCase())
+   if(matches.length===1)room=JSON.parse(matches[0].data)
+  }
   if(!room||!id)fail(404)
   return send({id:room.id,name:room.name,guest:room.guest,password:!!room.password,active:room.active!==false})
  }
@@ -97,8 +102,11 @@ http.createServer(async(req,res)=>{
   if(!manager)fail(401)
   return issue({name:'Meet Admin',role:'host'})
  }
- const u=b.guest&&r.guest?{name:'Guest · '+b.name,role:'participant'}:r.users.find(x=>x.name===b.name)
- if(!u||!b.name?.trim()||b.name.length>64||u.password&&!await verify(b.password,u.password)||r.password&&!await verify(b.roomPass,r.password))fail(403)
+ const name=typeof b.name==='string'?b.name.trim():''
+ if(!name||name.length>64||b.guest===true&&!r.guest)fail(403)
+ const u=b.guest===true?{name:'Guest · '+name,role:'participant'}:r.users.find(x=>x.name===name)
+ if(!u||u.password&&(typeof b.password!=='string'||!await verify(b.password,u.password)))fail(403)
+ if(r.password&&(typeof b.roomPass!=='string'||!await verify(b.roomPass,r.password)))fail(412)
  if(read(id)?.version!==r.version)fail(409)
  return issue(u)
  }

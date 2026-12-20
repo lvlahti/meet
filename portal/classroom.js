@@ -1,7 +1,12 @@
 /* Loaded in the top-level Jitsi page after config.js and before preload. */
 (() => {
-    const id = location.pathname.slice(1)
-    if (!/^[a-f0-9]{48}$/.test(id)) return
+    const id = location.pathname.slice(1).replace(/\/$/, '')
+    if (!/^[a-f0-9]{48}$/.test(id)) {
+        if (/^[a-z0-9][a-z0-9._-]{0,39}$/i.test(id) && !/^(admin|demo|index.html)$/i.test(id)) {
+            location.replace('/class/' + id.toLowerCase())
+        }
+        return
+    }
     const key = 'meet.class.' + id
     let ticket
     try { ticket = JSON.parse(sessionStorage.getItem(key)) } catch {}
@@ -31,5 +36,5 @@
     if(ticket.name)cfg.localSubject=ticket.name
     cfg.defaultLanguage=ticket.lang==='en'?'en':'fa'
     // Jitsi reads the JWT from the fragment. It never goes in an HTTP query.
-    history.replaceState(null, '', '/' + id + '#jwt=' + ticket.jwt)
+    history.replaceState(null, '', '/' + id + '#jwt=' + encodeURIComponent(JSON.stringify(ticket.jwt)))
 })()

@@ -38,7 +38,7 @@ try{
  assert.equal((await post('list'))[0].config.disableChat,undefined)
  const auth={name:'test',password,id:room.id,roomPass:password}
  await post('join',{...auth,password:'bad'},403)
- await post('join',{...auth,roomPass:''},403)
+ await post('join',{...auth,roomPass:''},412)
  await post('join',{...auth,guest:true,name:'visitor'},403)
  assert.equal((await post('join',auth)).role,'host')
  room.users[1].role='presenter'
@@ -61,6 +61,15 @@ try{
  await post('join',auth,423)
  await post('save',{id:locked.id,version:locked.version,remove:true})
  assert.equal((await post('list')).length,0)
- await post('logout');await post('info',{id:room.id},404);await post('list',{},401)
+ const sample=await post('save',{name:'mmd',users:[{name:'teacher',role:'host',password}],guest:true,config:{}})
+ assert.equal((await post('info',{id:'mmd'})).id,sample.id)
+ await post('logout')
+ await post('info',{id:'mmd'},404)
+ const participant=await post('join',{id:sample.id,guest:true,name:'مهدی'})
+ assert.equal(participant.role,'participant')
+ assert.ok(participant.video.jwt)
+ assert.equal((await post('join',{id:sample.id,name:' teacher ',password})).role,'host')
+ await post('join',{id:sample.id,guest:false,name:'teacher',password:'wrong'},403)
+ await post('info',{id:room.id},404);await post('list',{},401)
  console.log('PASS')
 }finally{if(child.exitCode===null)await stop();unlinkSync(DB);rmdirSync(dir)}
