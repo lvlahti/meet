@@ -21,7 +21,8 @@ assert.ok(result.config.toolbarButtons.includes('hangup'))
 assert.equal(result.config.defaultLanguage,'fa')
 assert.equal(result.config.startWithVideoMuted,true)
 assert.equal(result.config.prejoinConfig.hideDisplayName,true)
-assert.equal(result.config.prejoinConfig.enabled,false)
+assert.equal(result.config.prejoinConfig.enabled,true)
+assert.equal(open({jwt:'test',expires:Date.now()+60000,config:{prejoin:false}}).config.prejoinConfig.enabled,false)
 assert.ok(!readFileSync('portal.html','utf8').includes('JitsiMeetExternalAPI'))
 console.log('Native handoff tests passed')
 import './settings.js'
@@ -35,7 +36,7 @@ for (const group of MeetSettings.groups) {
   const cfg=open({jwt:'mock',expires:Date.now()+60000,config:{[key]:value}}).config
   const [base,child]=(key==='prejoin'?'prejoinConfig.enabled':key).split('.')
   if(base==='button')assert.ok(cfg.toolbarButtons.includes(child),key)
-  else assert.equal(child?cfg[base][child]:cfg[base],key==='prejoin'?false:value,key)
+  else assert.equal(child?cfg[base][child]:cfg[base],value,key)
  }
 }
 console.log(seen.size,'unique preferences mapped')

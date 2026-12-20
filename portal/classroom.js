@@ -33,7 +33,8 @@
         buttons.add('hangup')
         cfg.toolbarButtons=[...buttons]
     }
-    cfg.prejoinConfig={...cfg.prejoinConfig,enabled:false}
+    cfg.prejoinConfig={...cfg.prejoinConfig,enabled:ticket.config?.prejoin!==false}
+    cfg.hiddenPremeetingButtons??=[]
     cfg.disableDeepLinking=true
     cfg.enableWelcomePage=false
     cfg.enableClosePage=false

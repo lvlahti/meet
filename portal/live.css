@@ -111,3 +111,37 @@
 .meet-live :is(#dominantSpeakerAvatarContainer,.avatar-container)::after{content:"";position:absolute;inset:0;pointer-events:none;background:#bdc1c6;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='7' r='4'/%3E%3Cpath d='M4 21v-2c0-8 16-8 16 0v2Z'/%3E%3C/svg%3E") center/70% 70% no-repeat}
 .meet-live :is(#dominantSpeakerAvatarContainer,.avatar-container).meet-host::after{background:#ff8585}
 @media(max-width:470px){.meet-room.compact .meet-head{padding:0 6px;gap:5px}.meet-room.compact .meet-head strong{display:none}}
+.meet-room .meet-user .meet-avatar{width:18px;height:18px;background:none;border-radius:0}
+.meet-room .meet-user .meet-avatar.host{color:#ff7272}
+.meet-room .meet-user .meet-avatar::before{width:44%;height:44%;top:4%}
+.meet-room .meet-user .meet-avatar::after{width:85%;height:40%;bottom:4%}
+.meet-room .meet-user.speaking i{box-shadow:none;color:var(--accent)}
+.meet-live:not(.meet-special) #videospace{opacity:0!important;pointer-events:none!important;visibility:hidden!important}
+.meet-live.meet-special #videospace :is(.filmstrip,#filmstripRemoteVideos,#localVideoContainer){display:none!important}
+.meet-room .meet-stage{position:relative;background:var(--bg)!important;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden}
+.meet-room .meet-empty{color:var(--muted);padding:18px;text-align:center}
+.meet-room .meet-docbar{display:flex;align-items:center;width:100%;gap:8px;padding:3px 12px;background:var(--card);border-top:1px solid var(--line)}
+.meet-docbar bdi:first-child{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meet-docbar button:disabled{opacity:.35}
+.meet-room .meet-docmenu{position:absolute;top:5px;inset-inline-end:9px;display:grid;z-index:5;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 4px 20px #0005;padding:5px;max-height:94%;overflow:auto}
+.meet-room .meet-docmenu button{text-align:start;padding:9px 18px;color:var(--ink)}
+.meet-room .meet-stage :is(video,img){position:static!important;flex:1;min-height:0;width:100%;height:0;object-fit:contain!important;transform:none!important}
+.meet-stage audio{width:85%;margin:auto}
+.meet-progress{position:absolute;bottom:12px;background:var(--card);padding:8px 14px;border-radius:8px}
+.meet-session #participants-pane{min-width:0!important;max-width:none!important;max-height:none!important;box-sizing:border-box;border-radius:0 0 10px 10px;overflow:auto;background:#202124;color:#f1f3f4;direction:rtl}
+.meet-session #participants-pane>div:first-child{display:none}
+.meet-session #participants-pane>div:nth-child(2){flex:1;min-height:0;overflow:auto}
+.meet-session #participants-pane input{border-radius:8px;background:#303134}
+.meet-session #participants-pane button{border-radius:8px}
+.meet-session:has(.meet-room[dir=ltr]) #participants-pane{direction:ltr}
+.meet-session .premeeting-screen{background:#101112!important;color:#f1f3f4!important;gap:16px;padding:clamp(8px,2vw,32px);box-sizing:border-box}
+.meet-session .premeeting-screen>div:first-child{background:#202124!important;border:1px solid #35373b;border-radius:18px;overflow:auto}
+.meet-session .premeeting-screen>div:nth-child(2){border-radius:18px;overflow:hidden}
+.meet-session .premeeting-screen h1[data-meet-title]{font-size:0!important;line-height:1.5!important}
+.meet-session .premeeting-screen h1[data-meet-title]::before{content:attr(data-meet-title);display:block;font:600 24px MeetUI,Arial;color:#f1f3f4}
+.meet-session .premeeting-screen h1[data-meet-title]+span{display:none}
+.meet-session .premeeting-screen input{font-family:MeetUI,Arial!important;background:#303134!important;border-radius:10px;color:#f1f3f4}
+.meet-session .premeeting-screen [data-testid="prejoin.screen"]{margin:12px 0}
+.meet-session .premeeting-screen :is(button,[role=button]){border-radius:9px}
+.meet-session .premeeting-screen #new-toolbox{visibility:visible!important}
+.meet-session #videoconference_page:has(.premeeting-screen)::before{display:none}

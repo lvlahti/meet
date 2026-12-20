@@ -117,13 +117,6 @@ aside button.selected{color:var(--accent);background:var(--bg)}
 .stats th{width:29%;font-weight:400;color:var(--hint)}
 .stats tr:nth-child(odd){background:var(--bg)}
 .stats td{font-variant-numeric:tabular-nums}
-#equipment{width:min(100%,490px);max-width:100%}
-#equipment video{display:block;width:100%;aspect-ratio:16/9;background:#111;border-radius:12px;transform:scaleX(-1);object-fit:cover}
-#equipment label{display:flex;align-items:center;gap:10px}
-#equipment input{width:18px;height:18px}
-#equipment button{margin:4px}
-#equipment #deviceStatus{display:block}
-#equipment video:not(.playing){display:none}
 @media(max-width:640px){.stats th,.stats td,.stats caption{padding:14px}.stats th{width:48%}}
 </style>
 <header><div><span class=push><strong dir=ltr><svg viewBox="0 0 28 28" fill="currentColor" aria-hidden="true"><rect x="1" y="6" width="17" height="16" rx="5"/><path d="M20 11L27 7V21L20 17Z"/></svg>Meet</strong></span><button id=theme></button><button id=lang></button><button hidden id=logout></button></div></header>
@@ -533,40 +526,8 @@ function enterRoom(roomId,result){
  if(!result.video){err.textContent=t('سرور تماس پیکربندی نشده است','Video server is not configured');return}
 
  const config={...result.config},expires=Date.now()+3590000
- let stream,version=0
- function stop(){version++;stream?.getTracks().forEach(track=>track.stop());stream=null}
- function proceed(){
- stop()
- if(expires<=Date.now())return location.reload()
- sessionStorage.setItem('meet.class.'+roomId,JSON.stringify({jwt:result.video.jwt,displayName:result.displayName,name:result.name,role:result.role,config,lang:en?'en':'fa',expires}))
+ sessionStorage.setItem('meet.class.'+roomId,JSON.stringify({jwt:result.video.jwt,access:result.access,displayName:result.displayName,name:result.name,role:result.role,config,lang:en?'en':'fa',expires}))
  location.assign('/'+roomId)
- }
- if(config.prejoin===false)return proceed()
- document.body.classList.remove('admin')
- window.addEventListener('pagehide',stop,{once:true})
- page(()=>{
- stop()
- app.innerHTML='<form class=login id=equipment><h1>'+esc(result.name)+'</h1>'+
- (config['prejoinConfig.hideDisplayName']?'':'<bdi>'+esc(result.displayName||'')+'</bdi>')+
- '<video muted autoplay playsinline id=preview></video><label><input id=mic type=checkbox>'+t('میکروفون','Microphone')+'</label><label><input id=cam type=checkbox>'+t('دوربین','Camera')+'</label>'+
- '<button type=button id=checkDevices>'+t('آزمایش صدا و تصویر','Test devices')+'</button><small id=deviceStatus role=status></small><button type=submit>'+t('ورود به کلاس','Join class')+'</button><button type=button id=backToEntry>'+t('بازگشت','Back')+'</button></form>'
- const mic=$('mic'),cam=$('cam'),video=$('preview'),status=$('deviceStatus')
- mic.checked=!config.startWithAudioMuted;cam.checked=!config.startWithVideoMuted
- cam.disabled=config['button.camera']===false;mic.disabled=config['button.microphone']===false
- $('backToEntry').onclick=()=>{stop();location.reload()}
- async function check(){
- stop();const request=version
- video.classList.remove('playing');video.srcObject=null;status.textContent=''
- if(!mic.checked&&!cam.checked){status.textContent=t('برای آزمایش، یک دستگاه را روشن کنید','Enable a device to test');return}
- try{
- const media=await navigator.mediaDevices.getUserMedia({audio:mic.checked,video:cam.checked})
- if(request!==version||!video.isConnected){media.getTracks().forEach(x=>x.stop());return}
- stream=media;video.srcObject=media;video.classList.toggle('playing',cam.checked);status.textContent=t('دسترسی به دستگاه برقرار شد','Device access granted')
- }catch{if(request===version)status.textContent=t('دسترسی به دستگاه را در مرورگر بررسی کنید','Check browser permissions')}
- }
- mic.onchange=cam.onchange=$('checkDevices').onclick=check
- $('equipment').onsubmit=e=>{e.preventDefault();config.startWithAudioMuted=!mic.checked;config.startWithVideoMuted=!cam.checked;proceed()}
- })
 }
 async function join(){
  const r=await api('info',{id})

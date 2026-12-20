@@ -1,6 +1,29 @@
 services:
+  converter:
+    build:
+      context: .
+      dockerfile: Dockerfile.convert
+    restart: unless-stopped
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1536m
+    pids_limit: 160
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import os,shutil; assert os.access('/exchange',os.W_OK) and shutil.which('libreoffice') and shutil.which('pdftoppm')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    volumes:
+      - exchange:/exchange
   portal:
     build: .
+    depends_on: [converter]
+    environment:
+      MEET_EXCHANGE: /exchange
     restart: unless-stopped
     env_file: .env
     healthcheck:
@@ -10,6 +33,7 @@ services:
       retries: 6
     volumes:
       - classes:/data
+      - exchange:/exchange
   proxy:
     image: caddy:2-alpine
     restart: unless-stopped
@@ -22,5 +46,10 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - certificates:/data
 volumes:
+  exchange:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=768m,uid=1000,gid=1000,mode=0700"
   classes:
   certificates:

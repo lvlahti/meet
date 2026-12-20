@@ -1,4 +1,5 @@
 import './settings.js'
+import {content,grant} from './content.mjs'
 import http from 'node:http'
 import {DatabaseSync} from 'node:sqlite'
 import {randomBytes,scrypt,timingSafeEqual,createHmac} from 'node:crypto'
@@ -66,6 +67,7 @@ http.createServer(async(req,res)=>{
  if(!/^\/(admin\/?|class\/[a-zA-Z0-9._-]+)?$/.test(path))fail(404)
  res.setHeader('Content-Type','text/html; charset=utf-8');return res.end(html)
  }
+ if(req.method==='POST'&&path==='/info'&&req.headers.origin===origin&&req.headers['x-meet-action'])return await content(req,res,read,send)
  if(req.method!=='POST'||req.headers.origin!==origin||req.headers['content-type']!=='application/json')fail(403)
  let raw='';req.setEncoding('utf8')
  for await(const part of req){raw+=part;check(raw.length<65536)}
@@ -98,7 +100,7 @@ http.createServer(async(req,res)=>{
  const issue=u=>{
   const video=ticket(r,u)
   if(video)db.prepare('INSERT INTO visits VALUES (?,?,?,?)').run(id,Date.now(),u.role,Number(b.guest===true&&!b.manager))
-  return send({role:u.role,displayName:u.name,name:r.name,config:mergeSettings(defaults().config,r.config),video})
+  return send({role:u.role,access:video?grant(r,u.role):null,displayName:u.name,name:r.name,config:mergeSettings(defaults().config,r.config),video})
  }
  if(b.manager===true){
   if(!manager)fail(401)

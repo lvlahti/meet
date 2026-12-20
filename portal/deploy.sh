@@ -36,7 +36,7 @@ YAML
   export COMPOSE_FILE="$PWD/compose.yaml:$override"
 fi
 docker compose config -q
-docker compose build portal
+docker compose build portal converter
 if [ -n "$(docker compose ps -q --status running portal)" ]; then
   mkdir -p backups
   stamp=$(date -u +%Y%m%dT%H%M%SZ)
