@@ -134,17 +134,56 @@
 .meet-session #participants-pane input{border-radius:8px;background:#303134}
 .meet-session #participants-pane button{border-radius:8px}
 .meet-session:has(.meet-room[dir=ltr]) #participants-pane{direction:ltr}
-.meet-session .premeeting-screen{background:#101112!important;color:#f1f3f4!important;gap:16px;padding:clamp(8px,2vw,32px);box-sizing:border-box}
-.meet-session .premeeting-screen>div:first-child{background:#202124!important;border:1px solid #35373b;border-radius:18px;overflow:auto}
-.meet-session .premeeting-screen>div:nth-child(2){border-radius:18px;overflow:hidden}
-.meet-session .premeeting-screen h1[data-meet-title]{font-size:0!important;line-height:1.5!important}
-.meet-session .premeeting-screen h1[data-meet-title]::before{content:attr(data-meet-title);display:block;font:600 24px MeetUI,Arial;color:#f1f3f4}
-.meet-session .premeeting-screen h1[data-meet-title]+span{display:none}
-.meet-session .premeeting-screen input{font-family:MeetUI,Arial!important;background:#303134!important;border-radius:10px;color:#f1f3f4}
-.meet-session .premeeting-screen [data-testid="prejoin.screen"]{margin:12px 0}
-.meet-session .premeeting-screen :is(button,[role=button]){border-radius:9px}
-.meet-session .premeeting-screen #new-toolbox{visibility:visible!important}
 .meet-session #videoconference_page:has(.premeeting-screen)::before{display:none}
 .meet-session :is(#new-toolbox,.premeeting-screen) .settings-button-small-icon{opacity:0!important;pointer-events:none!important}
 .meet-session :is(#new-toolbox,.premeeting-screen) .settings-button-small-icon *{pointer-events:none!important}
 .meet-session :is(#new-toolbox,.premeeting-screen) .settings-button-small-icon:focus-within{opacity:1!important}
+
+/* Keep the native media tracks, effects and settings mounted in a single entry card. */
+.meet-session .premeeting-screen:has([data-testid="prejoin.screen"]){
+ --entry-bg:#1c1d20;--entry-field:#27292d;--entry-line:#373a40;--entry-ink:#f1f3f4;--entry-accent:#a8c7fa;
+ display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:flex-start!important;
+ position:absolute!important;inset:0!important;margin:auto!important;width:min(464px,calc(100% - 24px))!important;
+ height:fit-content!important;max-height:calc(100dvh - 24px)!important;overflow:auto!important;box-sizing:border-box;
+ background:var(--entry-bg)!important;border:1px solid var(--entry-line);border-radius:22px;box-shadow:0 0 0 120vmax #101112;
+ color:var(--entry-ink);gap:14px;padding:22px 24px;scrollbar-width:thin;
+}
+.meet-session .premeeting-screen[data-light=true]{--entry-bg:#fff;--entry-field:#f4f6fa;--entry-line:#dce2ea;--entry-ink:#202124;--entry-accent:#b7d4ff;box-shadow:0 0 0 120vmax #eef1f5}
+.meet-session .premeeting-screen:has([data-testid="prejoin.screen"]) div:has([data-testid="prejoin.screen"]),
+.meet-session .premeeting-screen [data-testid="prejoin.screen"]{display:contents!important}
+.meet-session .premeeting-screen:has([data-testid="prejoin.screen"]) h1{order:-5;display:block!important;width:100%;text-align:center;font-size:0!important;line-height:0!important;margin:0!important}
+.meet-session .premeeting-screen h1::before{content:attr(data-meet-title);display:block;color:var(--entry-ink);font:600 21px/1.55 MeetUI,Arial;overflow-wrap:anywhere}
+.meet-session .premeeting-screen h1[data-meet-title]+span{display:none!important}
+.meet-session .premeeting-screen:has([data-testid="prejoin.screen"]) #preview{
+ order:-4;position:relative!important;inset:auto!important;flex:none!important;width:100%!important;min-width:0!important;
+ height:auto!important;min-height:0!important;aspect-ratio:16/9;max-height:35dvh;margin:0!important;
+ display:grid!important;place-items:center;overflow:hidden;border-radius:15px;background:#0c0d0e!important
+}
+.meet-session #preview #prejoinVideo{width:100%!important;height:100%!important;position:absolute!important;inset:0;object-fit:cover!important}
+.meet-session .premeeting-screen #preview:not(:has(video))>*{display:none!important}
+.meet-session .premeeting-screen #preview:not(:has(video))::before{content:"";width:40px;height:40px;background:#a6aab3;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 3l18 18M8 6h6q2 0 2 2v4l5-4v9l-2-1M4 6Q2 6 2 8v8q0 2 2 2h10q2 0 2-2'/%3E%3C/svg%3E") center/contain no-repeat}
+.meet-session .premeeting-screen #new-toolbox,.meet-session .premeeting-screen .toolbox-content{
+ order:-3;display:flex!important;visibility:visible!important;position:static!important;inset:auto!important;transform:none!important;
+ width:100%!important;min-width:0!important;max-width:100%!important;margin:0!important;padding:0!important;justify-content:center;align-items:center;flex:none;pointer-events:auto!important;background:transparent!important}
+.meet-session .premeeting-screen :is(.toolbox-content-wrapper,.toolbox-content-items){display:flex!important;align-items:center;justify-content:center;flex-wrap:wrap;margin:0!important;padding:0!important;background:transparent!important;box-shadow:none!important;gap:6px;max-width:100%}
+.meet-session .premeeting-screen .toolbox-content-items{direction:ltr}
+.meet-session .premeeting-screen .toolbox-icon{border-radius:50%!important;width:40px!important;height:40px!important;box-sizing:border-box}
+.meet-session .premeeting-screen [data-testid="prejoin.screen"]>div{width:100%!important;max-width:100%!important;box-sizing:border-box;margin:0!important;flex:none}
+.meet-session .premeeting-screen [data-testid="prejoin.screen"]>div:has([data-testid="prejoin.joinMeeting"]){order:4}
+.meet-session .premeeting-screen #premeeting-name-input{box-sizing:border-box;width:100%;height:46px;text-align:center;color:var(--entry-ink)!important;background:var(--entry-field)!important;font:16px MeetUI,Arial!important;border:1px solid var(--entry-line)!important;border-radius:12px!important;padding:0 12px}
+.meet-session .premeeting-screen #premeeting-name-input:focus{outline:2px solid var(--entry-accent);outline-offset:-2px}
+.meet-session .premeeting-screen :is([data-testid="prejoin.joinMeeting"],[data-testid="prejoin.joinOptions"]){background:var(--entry-accent)!important;color:#10284c!important;min-height:46px;border:0!important;border-radius:11px!important}
+.meet-session .premeeting-screen [data-testid="prejoin.joinMeeting"]{flex:1;font-size:0!important}
+.meet-session .premeeting-screen [data-testid="prejoin.joinMeeting"]::before{content:"ورود به کلاس";font:600 16px MeetUI,Arial}
+.meet-session .premeeting-screen[dir=ltr] [data-testid="prejoin.joinMeeting"]::before{content:"Join class"}
+.meet-session .premeeting-screen [data-testid="prejoin.joinOptions"]{position:static!important;height:46px!important;width:44px!important;flex:none;margin-inline-start:5px}
+.meet-session .premeeting-screen [data-testid="prejoin.joinMeeting"]:disabled{opacity:.5}
+.meet-session .premeeting-screen [data-testid="prejoin.joinOptions"] svg{fill:#10284c}
+.meet-session .premeeting-screen div:has(> [data-testid="prejoin.joinMeeting"]){display:flex!important;max-width:100%;width:100%!important}
+.meet-session .premeeting-screen div:has(> #new-toolbox)>div:last-child{padding:0!important;max-width:100%;text-align:center}
+.meet-session .premeeting-screen div:has(> #new-toolbox)>div:last-child:empty{display:none}
+@media(max-width:480px),(max-height:620px){
+.meet-session .premeeting-screen:has([data-testid="prejoin.screen"]){padding:14px;gap:10px}
+.meet-session .premeeting-screen .toolbox-content-items{gap:2px}
+.meet-session .premeeting-screen .toolbox-icon{width:35px!important;height:35px!important}
+}

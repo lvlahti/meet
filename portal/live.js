@@ -651,6 +651,11 @@ function sync(){
  seedDisplayName(store,state,pre)
  if(pre){
  pre.dir=en?'ltr':'rtl'
+ pre.dataset.light=String(localStorage.theme==='light')
+ const input=pre.querySelector('#premeeting-name-input')
+ if(input)input.dir='auto'
+ const join=pre.querySelector('[data-testid="prejoin.joinMeeting"]')
+ if(join)join.setAttribute('aria-label',t('ورود به کلاس','Join class'))
  const title=pre.querySelector('h1')
  if(title){title.dataset.meetTitle=ticket.name||'Meet';title.setAttribute('aria-label',ticket.name||'Meet')}
  }
