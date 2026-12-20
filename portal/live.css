@@ -236,3 +236,4 @@
 }
 .meet-board #videospace .whiteboard-container:has(.excalidraw-wrapper){display:block!important;z-index:100!important;background:white}
 .meet-board #videospace .excalidraw-wrapper>.excalidraw{width:100%!important;height:100%!important}
+.meet-session .excalidraw-wrapper a.encrypted-icon{display:none!important}
