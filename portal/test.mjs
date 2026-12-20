@@ -82,6 +82,20 @@ try{
   return action==='view'?response.text():response.json()
  }
  await share('invalid','status',{},{},403)
+ const {self,members}=await share(participant.access,'rights')
+ assert.equal(self,JSON.parse(Buffer.from(participant.video.jwt.split('.')[1],'base64url')).context.user.id)
+ assert.deepEqual(Object.values(members[self].rights),Array(5).fill(false))
+ const change={targets:[self],permission:'documents',enabled:true}
+ await share(participant.access,'rights-set',change,{},403)
+ await share(participant.access,'board-request',{},{},403)
+ await share(teacher.access,'rights-set',change)
+ await share(participant.access,'start',{name:'a.pdf',size:1})
+ await share(teacher.access,'rights-set',{...change,enabled:false})
+ await share(participant.access,'start',{name:'a.pdf',size:1},{},403)
+ const promoted=await share(teacher.access,'rights-set',{...change,permission:'presenter'})
+ assert.deepEqual(Object.values(promoted.members[self].rights),Array(5).fill(true))
+ await share(participant.access,'board-request')
+ await share(teacher.access,'rights-set',{...change,permission:'presenter',enabled:false})
  const prompt={question:'رنگ؟',options:['آبی','قرمز'],kind:'single'}
  await share(participant.access,'poll-start',prompt,{},403)
  for(const kind of ['single','multi','text']){

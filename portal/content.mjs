@@ -17,9 +17,12 @@ const docs='pdf doc docx ppt pptx pps ppsx xls xlsx odt odp ods rtf txt csv'.spl
 const key=()=>randomBytes(24).toString('hex')
 const fail=status=>{throw Object.assign(Error(),{status})}
 const polls=new Map()
-export function grant(room,role,config={}){
+const capabilities=['audio','video','desktop','documents','board']
+export function grant(room,role,config={},member=key()){
+ const defaults=Object.fromEntries(capabilities.map(k=>[k,config['rights.'+k]===true]))
+ const rights=Object.fromEntries(capabilities.map(k=>[k,role!=='participant'||defaults[k]]))
  const token=key()
- grants.set(token,{room:room.id,version:room.version,polls:!config.disablePolls,write:['host','presenter'].includes(role),host:role==='host',until:Date.now()+3600000})
+ grants.set(token,{member,defaults,rights,room:room.id,version:room.version,polls:!config.disablePolls,write:['host','presenter'].includes(role),host:role==='host',until:Date.now()+3600000})
  return token
 }
 function survey(cmd,g,token,args){
@@ -81,6 +84,35 @@ export async function content(req,res,read,send){
  for await(const chunk of req){size+=chunk.length;if(size>768*1024)fail(413);parts.push(chunk)}
  const data=Buffer.concat(parts)
  const args=cmd==='chunk'?{}:JSON.parse(data.toString())
+ if(cmd==='rights'||cmd==='rights-set'||cmd==='board-request'){
+  const peers=[...grants.values()].filter(x=>x.room===id&&x.version===g.version&&x.until>Date.now())
+  if(cmd==='rights-set'){
+   if(!g.host)fail(403)
+   const {targets,permission,enabled}=args
+   if(!Array.isArray(targets)||!targets.length||typeof enabled!=='boolean'||![...capabilities,'presenter'].includes(permission))fail(400)
+   const ids=new Set(targets),selected=peers.filter(x=>ids.has(x.member)&&!x.host)
+   if(selected.length!==ids.size)fail(409)
+   for(const x of selected){
+    if(permission==='presenter'){
+     x.write=enabled
+     for(const k of capabilities)x.rights[k]=enabled||x.defaults[k]
+    }else x.rights[permission]=enabled
+    if(!x.rights.board)x.boardRequest=0
+    if(!x.rights.documents){
+     for(const map of [pending,active]){
+      if(grants.get(map.get(id)?.owner)===x)clear(map,id)
+     }
+    }
+   }
+  }
+  if(cmd==='board-request'){
+   if(!g.rights.board)fail(403)
+   g.boardRequest=Date.now()
+  }
+  const members={}
+  for(const x of peers)members[x.member]={role:x.host?'host':x.write?'presenter':'participant',rights:x.rights}
+  return send({self:g.member,members,boardRequest:g.host?Math.max(0,...peers.map(x=>x.boardRequest||0)):0})
+ }
  if(cmd.startsWith('poll-'))return send(survey(cmd,g,token,args))
  const f=active.get(id),p=pending.get(id),mine=f?.owner===token
  if(cmd==='status'){
@@ -101,7 +133,7 @@ export async function content(req,res,read,send){
  const stream=createReadStream(file)
  stream.on('error',()=>res.destroy());res.on('close',()=>stream.destroy());return stream.pipe(res)
  }
- if(!g.write)fail(403)
+ if(!g.rights.documents)fail(403)
  if(cmd==='start'){
  const ext=String(args.name).split('.').pop().toLowerCase()
  if(!Object.hasOwn(types,ext)&&!docs.includes(ext))fail(415)

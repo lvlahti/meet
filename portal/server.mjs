@@ -43,11 +43,11 @@ function mergeSettings(base,override){
 }
 const settings=readFileSync('settings.js')
 const enc=x=>Buffer.from(JSON.stringify(x)).toString('base64url')
-function ticket(r,user){
+function ticket(r,user,member){
  const domain=env.JITSI_DOMAIN,secret=env.JWT_APP_SECRET
  if(!domain||!secret||secret.length<32||!env.JWT_APP_ID)return null
  const now=Math.floor(Date.now()/1000)
- const data=enc({alg:'HS256',typ:'JWT'})+'.'+enc({iss:env.JWT_APP_ID,aud:'jitsi',sub:env.JWT_SUB||domain,room:r.id,iat:now,exp:now+3600,context:{user:{name:user.name,classRole:user.role,affiliation:user.role==='host'?'owner':'member',moderator:user.role==='host'?'true':'false'}}})
+ const data=enc({alg:'HS256',typ:'JWT'})+'.'+enc({iss:env.JWT_APP_ID,aud:'jitsi',sub:env.JWT_SUB||domain,room:r.id,iat:now,exp:now+3600,context:{user:{id:member,name:user.name,classRole:user.role,affiliation:user.role==='host'?'owner':'member',moderator:user.role==='host'?'true':'false'}}})
  return {domain,jwt:data+'.'+createHmac('sha256',secret).update(data).digest('base64url')}
 }
 const demo=readFileSync('index.html'),options=readFileSync('options.js')
@@ -98,10 +98,10 @@ http.createServer(async(req,res)=>{
  if(!r)fail(404)
  if(r.active===false)fail(423)
  const issue=u=>{
-  const video=ticket(r,u)
+  const member=randomBytes(16).toString('hex'),video=ticket(r,u,member)
   if(video)db.prepare('INSERT INTO visits VALUES (?,?,?,?)').run(id,Date.now(),u.role,Number(b.guest===true&&!b.manager))
   const config=mergeSettings(defaults().config,r.config)
-  return send({role:u.role,access:video?grant(r,u.role,config):null,displayName:u.name,name:r.name,config,video})
+  return send({role:u.role,access:video?grant(r,u.role,config,member):null,displayName:u.name,name:r.name,config,video})
  }
  if(b.manager===true){
   if(!manager)fail(401)

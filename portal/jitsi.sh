@@ -39,6 +39,7 @@ JWT_APP_ID=meet
 JWT_ACCEPTED_ISSUERS=meet
 JWT_ACCEPTED_AUDIENCES=jitsi
 ENABLE_AUTO_OWNER=0
+ENABLE_AV_MODERATION=1
 XMPP_MUC_MODULES=token_affiliation
 ENABLE_LETSENCRYPT=0
 DISABLE_HTTPS=1
@@ -51,6 +52,9 @@ EOF
   echo "$var=$(openssl rand -hex 32)" >> "$D/new.env"
  done
  mv "$D/new.env" "$D/jitsi.env"
+fi
+if ! grep -q '^ENABLE_AV_MODERATION=' "$D/jitsi.env"; then
+ echo 'ENABLE_AV_MODERATION=1' >> "$D/jitsi.env"
 fi
 mkdir -p "$D"/cfg/{web,prosody,jvb,jicofo}/custom-ca "$D"/cfg/tmp/web-crontabs
 chmod 755 "$D"/cfg/{web,prosody/config,prosody/prosody-plugins-custom,jvb,jicofo} "$D"/cfg/{web,prosody,jvb,jicofo}/custom-ca

@@ -18,6 +18,7 @@
     const cfg=window.config
     let buttons
     for (const [key,value] of Object.entries(MeetSettings.normalize(ticket.config))) {
+        if (key.startsWith('rights.')) continue
         if (key.startsWith('button.')) {
             const name=key.slice(7)
             buttons ??= new Set(cfg.toolbarButtons || MeetSettings.toolbar)
@@ -28,6 +29,10 @@
         const [group,field]=(key==='prejoin'?'prejoinConfig.enabled':key).split('.')
         if (field) cfg[group]={...cfg[group],[field]:value}
         else cfg[group]=value
+    }
+    if (ticket.role==='participant') {
+        if (!ticket.config?.['rights.audio']) cfg.startWithAudioMuted=true
+        if (!ticket.config?.['rights.video']) cfg.startWithVideoMuted=true
     }
     if (buttons) {
         buttons.add('hangup')

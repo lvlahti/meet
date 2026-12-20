@@ -199,7 +199,7 @@ function workspace(page,store,conf){
  close.title=t('بستن پنل','Close panel')
  close.setAttribute('aria-label',close.title+' '+name)
  if(k===0){
- const actions=button('•••',openGroups)
+ const actions=button('•••',e=>accessMenu(e,null,e.currentTarget))
  actions.title=t('اتاق‌های گروهی و مدیریت کاربران','Breakout rooms and user management')
  h.append(actions)
  }
@@ -286,7 +286,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  return a
  })
  const [people,stage,cameras,chat,notes,groups,screenBox,boardBox]=panels.map(p=>p.children[1])
- const presenting=['host','presenter'].includes(ticket.role)
+ let presenting=['host','presenter'].includes(ticket.role)
  const docBar=node('div','meet-docbar'),docMenu=node('div','meet-docmenu'),file=node('input')
  const screen=node('video','meet-share'),empty=node('span','meet-empty',t('هنوز محتوایی به اشتراک گذاشته نشده','No content shared'))
  screen.autoplay=true;screen.muted=true;screen.playsInline=true
@@ -310,7 +310,9 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  if(!allowed('whiteboard')||config?.enabled===false||!config?.collabServerBaseUrl||!conf.getMetadataHandler?.()?.isSupported?.()){
  boardHint.textContent=t('وایت‌برد برای این کلاس فعال نیست.','Whiteboard is unavailable in this class.');return
  }
- if(!moderator&&!wb?.collabDetails){boardHint.textContent=t('منتظر شروع وایت‌برد توسط میزبان','Waiting for the host to start the board');return}
+ if(!moderator&&!wb?.collabDetails){
+ if(mine('board'))rpc('board-request').catch(()=>notice(t('درخواست تخته ارسال نشد','Board request failed')))
+ boardHint.textContent=t('منتظر شروع وایت‌برد توسط میزبان','Waiting for the host to start the board');return}
  boardHint.textContent=t('در حال باز کردن وایت‌برد…','Opening whiteboard…')
  store.dispatch({type:'SET_WHITEBOARD_OPEN',isOpen:true,userInitiated:moderator})
  }
@@ -318,7 +320,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  boardBox.append(launchBoard)
  const docButton=button('•••',()=>docMenu.hidden=!docMenu.hidden)
  docButton.title=t('افزودن محتوا','Add content')
- if(presenting)panels[1].firstChild.insertBefore(docButton,panels[1].firstChild.lastChild)
+ docButton.hidden=!presenting;panels[1].firstChild.insertBefore(docButton,panels[1].firstChild.lastChild)
  let currentFile,media,objectURL,screenStream,loading=false,busy=false,disposed=false,lastKey='',revision=0
  function report(error){
  info.hidden=false;info.textContent=error.message||t('خطا در نمایش محتوا','Could not display content')
@@ -387,6 +389,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  const timer=ticket.access?setInterval(poll,2000):null
  poll()
  function toggleScreenShare(){
+ if(!mine('desktop')){notice(t('اشتراک صفحه نیاز به اجازه میزبان دارد','Screen sharing needs host permission'));return}
  // Invoke Jitsi's registered startScreenShareFlow handler within the user gesture.
  const shortcuts=store.getState()['features/keyboard-shortcuts']?.shortcuts
  const action=Array.from(shortcuts?.values?.()||[]).find(s=>s.helpDescription==='keyboardShortcuts.toggleScreensharing')
@@ -442,7 +445,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  updateStage()
  if(started)openPanel(6)
  }
- share.hidden=!!screenStream&&!desktop?.local
+ share.hidden=!mine('desktop')||!!screenStream&&!desktop?.local
  share.textContent=screenStream?t('توقف اشتراک','Stop sharing'):t('اشتراک صفحه','Share screen')
  const special=state['features/whiteboard']?.isOpen||state['features/etherpad']?.editing||!!state['features/shared-video']?.videoUrl
  nativeSlot=state['features/whiteboard']?.isOpen?7:1
@@ -564,7 +567,7 @@ const groupApi=conf.getBreakoutRooms?.()
  notes.append(note)
  const who=p=>clean(p.name||p.displayName||p.userContext?.name||(p.local?ticket.displayName:''))||t('شرکت‌کننده','Participant')
  const role=p=>{
- const r=p.local?ticket.role:p.userContext?.classRole
+ const r=profile(p)?.role||(p.local?ticket.role:p.userContext?.classRole)
  return r==='host'||!r&&p.role==='moderator'?0:r==='presenter'?1:2
  }
  const avatar=(el,p)=>{el.className='meet-avatar'+(role(p)===0?' host':'');el.setAttribute('aria-hidden','true');return el}
@@ -624,7 +627,6 @@ const groupApi=conf.getBreakoutRooms?.()
  const drafts=new Map(),seen=new WeakSet(),known=new Map()
  const context=node('div','meet-context')
  context.hidden=true
- context.append(button(t('گفت‌وگوی خصوصی','Private chat'),()=>{context.hidden=true;showChat(menuTarget)}))
  root.append(context)
  function canSend(state,p){
  const c=state['features/chat'],settings=state['features/base/config']||cfg
@@ -648,9 +650,126 @@ const groupApi=conf.getBreakoutRooms?.()
  field.value=drafts.get(thread)||''
  paint(true);stream.scrollTop=stream.scrollHeight
  }
- function openMenu(e,p,row){
- if(!canSend(store.getState(),p))return
- e.preventDefault();menuTarget=p.id;context.hidden=false
+const rightsNames={audio:t('میکروفون','Microphone'),video:t('دوربین','Camera'),desktop:names[6],documents:t('بارگذاری اسناد','Upload documents'),board:t('نوشتن روی وایت‌برد','Edit whiteboard')}
+ let policy={members:{}},rightsBusy=false,boardRequest=Date.now()-10000
+ const member=p=>p.local?policy.self:p.userContext?.id||conf.getParticipantById?.(p.id)?.getIdentity?.()?.user?.id
+ const profile=p=>Object.hasOwn(policy.members,member(p))?policy.members[member(p)]:undefined
+ const permission=(p,k)=>profile(p)?.rights[k]??(role(p)<2||ticket.config?.['rights.'+k]===true)
+ const mine=k=>permission({local:true},k)
+ const message=node('div','meet-rights-note')
+ message.hidden=true;message.setAttribute('role','status');root.append(message)
+ let hideNotice
+ function notice(text){
+ message.textContent=text;message.hidden=false;clearTimeout(hideNotice)
+ hideNotice=setTimeout(()=>message.hidden=true,3500)
+ }
+ function applyRights(data){
+ if(disposed)return
+ const old=policy.members[policy.self],self=data.members[data.self]
+ if(!self)return
+ policy=data
+ if(old){
+ const changes=Object.keys(rightsNames).filter(k=>old.rights[k]!==self.rights[k])
+ if(changes.length)notice(changes.map(k=>rightsNames[k]+(self.rights[k]?t(' فعال شد',' enabled'):t(' غیرفعال شد',' disabled'))).join(' · '))
+ }
+ if(presenting!==(self.role!=='participant')){
+ presenting=self.role!=='participant';lastPoll='';lastCount=-1;pollDraft=false;pollBody.replaceChildren();surveyRequest()
+ }
+ if(data.boardRequest>boardRequest&&isHost()){
+ boardRequest=data.boardRequest
+ if(!store.getState()['features/whiteboard']?.collabDetails){openPanel(7);startBoard()}
+ }
+ refresh(store.getState())
+ }
+ async function readRights(){
+ if(!ticket.access||rightsBusy||disposed)return
+ rightsBusy=true
+ try{applyRights(await rpc('rights'))}
+ catch(err){if(!policy.self)notice(t('دسترسی‌ها دریافت نشد. دوباره وارد کلاس شوید.','Permissions unavailable. Rejoin the class.'))}
+ finally{rightsBusy=false}
+ }
+ const lastActions=new Map()
+ function throttle(key,action){
+ const now=Date.now()
+ if(now-(lastActions.get(key)||0)<2400)return
+ lastActions.set(key,now)
+ try{Promise.resolve(action()).catch(()=>lastActions.delete(key))}catch{lastActions.delete(key)}
+ }
+ function enforce(state,all,tracks){
+ docButton.hidden=!mine('documents')
+ if(docButton.hidden)docMenu.hidden=true
+ const board=page.querySelector('.excalidraw-wrapper')
+ if(board&&board.inert===mine('board'))board.inert=!mine('board')
+ const local=state['features/base/participants']?.local
+ if(!local)return
+ const av=state['features/av-moderation']||{}
+ for(const k of ['audio','video','desktop']){
+ if(!mine(k)){
+ for(const tr of tracks){
+ if(!tr.local||tr.muted||tr.jitsiTrack?.isMuted?.())continue
+ const type=tr.mediaType==='screenshare'||tr.videoType==='desktop'||tr.jitsiTrack?.getVideoType?.()==='desktop'?'desktop':tr.mediaType
+ if(type===k)throttle('stop-'+k,()=>{
+ if(k==='desktop'){
+ const app=window.APP.conference
+ if(app?._untoggleScreenSharing)return app._untoggleScreenSharing()
+ return tr.jitsiTrack?.getOriginalStream?.()?.getTracks().forEach(t=>t.stop())
+ }
+ return k==='audio'?window.APP.conference.muteAudio(true):window.APP.conference.muteVideo(true)
+ })
+ }
+ }
+ if(!isHost()||!conf.isAVModerationSupported?.())continue
+ if(!av[k+'ModerationEnabled']){throttle('enable-'+k,()=>conf.enableAVModeration(k));continue}
+ for(const p of all){
+ if(p.local||p.role==='moderator'||!profile(p))continue
+ const ok=permission(p,k),approved=!!av[k+'Whitelist']?.[p.id]
+ if(ok!==approved)throttle(k+p.id+ok,()=>ok?conf.avModerationApprove(k,p.id):conf.avModerationReject(k,p.id))
+ }
+ }
+ }
+ const isHost=()=>ticket.role==='host'&&store.getState()['features/base/participants']?.local?.role==='moderator'
+ function accessMenu(e,p,row){
+ e.preventDefault()
+ const chatAllowed=p&&canSend(store.getState(),p)
+ const manage=isHost()&&(!p||role(p)!==0)
+ if(p&&!manage&&!chatAllowed)return
+ context.replaceChildren();context.hidden=false
+ if(p)menuTarget=p.id
+ if(chatAllowed)context.append(button(t('گفت‌وگوی خصوصی','Private chat'),()=>{context.hidden=true;showChat(menuTarget)}))
+ if(!p)context.append(button(names[5],()=>{context.hidden=true;openGroups()}),button(t('مدیریت کاربران','Manage users'),()=>{context.hidden=true;store.dispatch({type:'PARTICIPANTS_PANE_OPEN'})}))
+ if(manage){
+ const targets=p?[p]:roster.filter(x=>!x.local&&role(x)===2)
+ context.append(node('strong','meet-menu-label',p?who(p):t('همهٔ شرکت‌کنندگان حاضر','All current participants')))
+ if(!targets.length)context.append(node('small','',t('شرکت‌کننده‌ای حاضر نیست','No participants')))
+ else if(targets.some(x=>!profile(x)))context.append(node('small','',t('در انتظار اتصال کاربران','Waiting for user identities')))
+ else {
+ const change=async(permission,enabled)=>{
+ if(rightsBusy){notice(t('کمی صبر کنید','Please wait'));return}
+ rightsBusy=true
+ try{
+ const data=await rpc('rights-set',{permission,enabled,targets:targets.map(member)})
+ applyRights(data)
+ for(const x of targets)for(const k of ['audio','video','desktop']){
+ if((k===permission||permission==='presenter')&&!profile(x)?.rights[k])try{conf.muteParticipant?.(x.id,k)}catch{}
+ }
+ context.hidden=true
+ notice(t('دسترسی‌ها به‌روز شد','Permissions updated'))
+ }catch{notice(t('تغییر دسترسی انجام نشد','Permission update failed'))}
+ finally{rightsBusy=false}
+ }
+ if(p)context.append(button(role(p)===1?t('تبدیل به شرکت‌کننده','Make participant'):t('تبدیل به ارائه‌دهنده','Make presenter'),()=>change('presenter',role(p)!==1)))
+ for(const [k,label] of Object.entries(rightsNames)){
+ const line=node('div','meet-right-line'),amount=targets.filter(x=>permission(x,k)).length
+ line.append(node('span','',label))
+ for(const enabled of [true,false]){
+ const action=button(enabled?t('فعال','Allow'):t('بسته','Deny'),()=>change(k,enabled))
+ action.disabled=enabled?amount===targets.length:amount===0
+ action.setAttribute('aria-pressed',String(action.disabled));line.append(action)
+ }
+ context.append(line)
+ }
+ }
+ }
  const rect=page.getBoundingClientRect(),r=row.getBoundingClientRect()
  context.style.left=Math.max(0,Math.min((e.clientX||r.left)-rect.left,rect.width-context.offsetWidth))+'px'
  context.style.top=Math.max(0,Math.min((e.clientY||r.bottom)-rect.top,rect.height-context.offsetHeight))+'px'
@@ -827,6 +946,8 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  })()
  await pollBusy;pollBusy=false
  }
+ const rightsTimer=ticket.access?setInterval(readRights,1800):null
+ readRights()
  const pollTimer=ticket.access&&!blocked(8)?setInterval(surveyRequest,3000):null
  surveyRequest()
  const reset=button(t('بازنشانی چیدمان','Reset layout'),()=>{delete prefs[savedKey];menu.hidden=true;render()})
@@ -925,13 +1046,13 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  icon.classList.toggle('meet-host',!!user&&role(user)===0)
  }
  const tracks=state['features/base/tracks']||[]
- updateGroups();refreshContent(state,tracks)
+ enforce(state,all,tracks);updateGroups();refreshContent(state,tracks)
  roster=all
  for(const p of all)known.set(p.id,who(p))
  const mod=state['features/av-moderation']||{}
  const unmuted=new Set(tracks.filter(x=>x.mediaType==='audio'&&!x.muted&&!x.jitsiTrack?.isMuted?.()).map(x=>x.local?participants.local?.id:x.participantId))
- const micState=p=>unmuted.has(p.id)?'on':
- (!mod.audioModerationEnabled||p.role==='moderator'||(p.local?mod.audioUnmuteApproved:mod.audioWhitelist?.[p.id]))?'muted':''
+ const micState=p=>ticket.access&&!permission(p,'audio')?'':unmuted.has(p.id)?'on':
+ (ticket.access||!mod.audioModerationEnabled||p.role==='moderator'||(p.local?mod.audioUnmuteApproved:mod.audioWhitelist?.[p.id]))?'muted':''
  const hash=JSON.stringify(all.map(p=>[p.id,who(p),role(p),p.raisedHandTimestamp,micState(p),canSend(state,p),conf.getParticipantById?.(p.id)?.getProperty?.('meetChatColor')]))
  if(hash!==prevRoster){
  prevRoster=hash;people.replaceChildren();microphones.clear()
@@ -942,10 +1063,11 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  for(const p of list){
  const row=node('div','meet-user')
  row.append(avatar(node('i'),p),node('bdi','',who(p)))
- if(!p.local&&canSend(state,p)){
+ if(!p.local&&(canSend(state,p)||isHost()&&role(p)!==0)){
  row.tabIndex=0;row.setAttribute('role','button');row.setAttribute('aria-haspopup','true')
- row.oncontextmenu=row.onclick=e=>openMenu(e,p,row)
- row.onkeydown=e=>{if(['Enter',' ','ContextMenu'].includes(e.key))openMenu(e,p,row)}
+ row.oncontextmenu=e=>accessMenu(e,p,row)
+ row.onclick=e=>accessMenu(e,p,row)
+ row.onkeydown=e=>{if(['Enter',' ','ContextMenu'].includes(e.key))accessMenu(e,p,row)}
  }
  const status=node('span','meet-user-status'),mic=micState(p)
  if(mic){
@@ -1012,7 +1134,7 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  conf.off?.(colorEvent,receiveColor)
  conf.off?.(levelEvent,onLevel)
  for(const timer of voiceTimers.values())clearTimeout(timer)
- clearInterval(pollTimer);closeContent();portals.disconnect();menuResize.disconnect()
+ clearInterval(rightsTimer);clearTimeout(hideNotice);clearInterval(pollTimer);closeContent();portals.disconnect();menuResize.disconnect()
  for(const event of triggers)document.removeEventListener(event,remember,true)
  observer.disconnect();document.removeEventListener('pointerdown',outside)
  for(const {v} of tiles.values())v.srcObject=null

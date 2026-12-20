@@ -271,3 +271,14 @@
 .meet-status-hand{color:#ffce67}
 .meet-light .meet-status-hand{color:#975300}
 .meet-light .meet-status-mic.talking{color:#087642}
+
+.meet-room .meet-context{display:grid;width:min(310px,96vw);max-height:85vh;overflow:auto;gap:3px;padding:8px;box-sizing:border-box}
+.meet-room .meet-context[hidden]{display:none}
+.meet-context>button{text-align:start}
+.meet-context>small,.meet-context>strong{padding:7px;overflow-wrap:anywhere}
+.meet-right-line{display:flex;align-items:center;gap:4px;border-top:1px solid var(--line);padding:4px}
+.meet-right-line span{flex:1}
+.meet-room .meet-right-line button{font-size:13px;padding:6px 9px}
+.meet-room .meet-right-line button:disabled{background:var(--hover);color:var(--accent);opacity:1;cursor:default}
+.meet-room .meet-right-line button:disabled:before{content:'✓ '}
+.meet-rights-note{position:absolute;bottom:16px;left:50%;transform:translateX(-50%);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 16px;color:var(--ink);z-index:190}

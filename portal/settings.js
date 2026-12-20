@@ -11,6 +11,11 @@ function fields(rows){
 }
 section('ورود و اتاق انتظار','Joining and lobby')
 fields(`
+rights.audio|میکروفون|Microphone
+rights.video|دوربین|Camera
+rights.desktop|اشتراک صفحه|Screen sharing
+rights.documents|بارگذاری اسناد|Document uploads
+rights.board|نوشتن روی وایت‌برد|Whiteboard editing
 prejoin|بررسی تجهیزات قبل از ورود|Prejoin screen
 requireDisplayName|نام نمایشی اجباری|Require a display name
 readOnlyName|قفل نام نمایشی|Read-only name
@@ -213,6 +218,7 @@ for(const [i,g] of groups.entries())for(const item of g.items){
  const k=item.key
  let n=[0,2,2,3,4,1,6,5,6,7,6][i]
  let [fa,en]=[g.fa,g.en]
+ if(k.startsWith('rights.')){n=1;fa='دسترسی اولیه شرکت‌کنندگان';en='Initial participant permissions'}
  if(i===7){fa='ضبط و پخش زنده';en='Recording and streaming'}
  if(/^(whiteboard|fileSharing|openSharedDocument)/.test(k)){n=3;fa='تخته، فایل و سند مشترک';en='Whiteboard, files and documents'}
  if(/^transcription/.test(k)){n=5;fa='زیرنویس و ترجمه';en='Captions and translation'}

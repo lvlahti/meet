@@ -35,7 +35,8 @@ for (const group of MeetSettings.groups) {
   const value=type==='bool'?true:type.includes(':')?Number(type.split(':')[0]):key==='resolution'?180:type.split(',')[0]
   const cfg=open({jwt:'mock',expires:Date.now()+60000,config:{[key]:value}}).config
   const [base,child]=(key==='prejoin'?'prejoinConfig.enabled':key).split('.')
-  if(base==='button')assert.ok(cfg.toolbarButtons.includes(child),key)
+  if(base==='rights')assert.equal(cfg.rights,undefined)
+  else if(base==='button')assert.ok(cfg.toolbarButtons.includes(child),key)
   else assert.equal(child?cfg[base][child]:cfg[base],value,key)
  }
 }
