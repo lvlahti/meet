@@ -84,8 +84,7 @@ dc exec -T prosody sh -c 'test -f /prosody-plugins/mod_token_affiliation.lua'
 if (("${#extra[@]}")); then
  curl -fsS "$web/config.js" -o "$D/config.check"
  grep -A 3 '^config.whiteboard = {' "$D/config.check" | grep -q 'enabled: true'
- curl --retry 5 --retry-all-errors -fsS "$web/socket.io/?EIO=4&transport=polling" -o "$D/board.check"
- grep -q '"sid"' "$D/board.check"
+ python3 check-whiteboard.py
 fi
 dc ps
 echo "Stage ready. Check services before switching Nginx."
