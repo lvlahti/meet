@@ -16,16 +16,58 @@ const types={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',gif:'image/gif',
 const docs='pdf doc docx ppt pptx pps ppsx xls xlsx odt odp ods rtf txt csv'.split(' ')
 const key=()=>randomBytes(24).toString('hex')
 const fail=status=>{throw Object.assign(Error(),{status})}
-export function grant(room,role){
+const polls=new Map()
+export function grant(room,role,config={}){
  const token=key()
- grants.set(token,{room:room.id,version:room.version,write:['host','presenter'].includes(role),host:role==='host',until:Date.now()+3600000})
+ grants.set(token,{room:room.id,version:room.version,polls:!config.disablePolls,write:['host','presenter'].includes(role),host:role==='host',until:Date.now()+3600000})
  return token
+}
+function survey(cmd,g,token,args){
+ if(!g.polls)fail(403)
+ const id=g.room
+ let p=polls.get(id)
+ if(p&&(p.version!==g.version||p.until<Date.now())){polls.delete(id);p=null}
+ if(cmd==='poll-start'){
+  if(!g.write)fail(403)
+  if(p&&!p.closed)fail(409)
+  const {kind,question}=args
+  if(!['single','multi','text'].includes(kind)||typeof question!=='string'||!question.trim()||question.length>400)fail(400)
+  const options=kind==='text'?[]:args.options
+  if(!Array.isArray(options)||options.length>12||kind!=='text'&&options.length<2||
+   options.some(x=>typeof x!=='string'||!x.trim()||x.length>160)||new Set(options.map(x=>x.trim())).size!==options.length)fail(400)
+  p={key:key(),version:g.version,question:question.trim(),kind,options,answers:new Map(),closed:false,until:g.until}
+  polls.set(id,p)
+ }else if(cmd!=='poll-read'){
+  if(!p||p.key!==args.key||p.closed)fail(409)
+  if(cmd==='poll-close'){
+   if(!g.write)fail(403)
+   p.closed=true
+  }else if(cmd==='poll-vote'){
+   const a=args.answer
+   if(p.kind==='text'){
+    if(typeof a!=='string'||!a.trim()||a.length>1000)fail(400)
+   }else if(!Array.isArray(a)||!a.length||a.length>p.options.length||p.kind==='single'&&a.length!==1||
+    new Set(a).size!==a.length||a.some(i=>!Number.isInteger(i)||i<0||i>=p.options.length))fail(400)
+   p.answers.set(token,a)
+  }else fail(400)
+ }
+ if(!p)return null
+ const {key:pollId,kind,question,options,closed,answers}=p
+ const result={key:pollId,kind,question,options,closed,count:answers.size,answer:answers.get(token)}
+ if(kind==='text'){
+  if(g.write)result.responses=[...answers.values()]
+ }else if(g.write||closed){
+  result.totals=options.map(()=>0)
+  for(const vote of answers.values())for(const i of vote)result.totals[i]++
+ }
+ return result
 }
 function clear(map,id){
  const file=map.get(id)
  if(file){map.delete(id);rmSync(file.dir,{recursive:true,force:true})}
 }
 setInterval(()=>{
+ for(const [id,p] of polls)if(p.until<Date.now())polls.delete(id)
  for(const [k,v] of grants)if(v.until<Date.now())grants.delete(k)
  for(const m of [active,pending])for(const [id,f] of m)if(f.until<Date.now())clear(m,id)
 },15000).unref()
@@ -39,6 +81,7 @@ export async function content(req,res,read,send){
  for await(const chunk of req){size+=chunk.length;if(size>768*1024)fail(413);parts.push(chunk)}
  const data=Buffer.concat(parts)
  const args=cmd==='chunk'?{}:JSON.parse(data.toString())
+ if(cmd.startsWith('poll-'))return send(survey(cmd,g,token,args))
  const f=active.get(id),p=pending.get(id),mine=f?.owner===token
  if(cmd==='status'){
  if(!f||f.until<Date.now())return send(null)

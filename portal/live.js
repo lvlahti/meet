@@ -43,7 +43,7 @@ document.addEventListener('contextmenu',openOptions,true)
 document.addEventListener('keydown',openOptions,true)
 const allowed=k=>!cfg.toolbarButtons||cfg.toolbarButtons.includes(k)
 const number=n=>n.toLocaleString(en?'en':'fa')
-const names=[t('کاربران','Users'),t('اسناد و ارائه','Documents'),t('دوربین‌ها','Cameras'),t('گفت‌وگو','Chat'),t('یادداشت شخصی','Personal notes'),t('اتاق‌های گروهی','Breakout rooms')]
+const names=[t('کاربران','Users'),t('اسناد','Documents'),t('دوربین‌ها','Cameras'),t('گفت‌وگو','Chat'),t('یادداشت شخصی','Personal notes'),t('اتاق‌های گروهی','Breakout rooms'),t('اشتراک صفحه','Screen share'),t('وایت‌برد','Whiteboard'),t('نظرسنجی','Polls')]
 const presets=[
  [[72,0,28,55],[0,0,72,75],[0,75,72,25],[72,55,28,45]],
  [[74,0,26,57],[0,0,74,100],null,[74,57,26,43]],
@@ -75,7 +75,7 @@ function workspace(page,store,conf){
  let prefs={}
  try{prefs=JSON.parse(localStorage.getItem(cacheKey))||{}}catch{}
  prefs.light??=localStorage.theme==='light'
- const blocked=k=>k===5&&(cfg.participantsPane?.enabled===false||!allowed('participants-pane'))||k===3&&(cfg.disableChat||!allowed('chat'))||k===0&&(cfg.participantsPane?.enabled===false||!allowed('participants-pane'))
+ const blocked=k=>k===8&&cfg.disablePolls||k===5&&(cfg.participantsPane?.enabled===false||!allowed('participants-pane'))||k===3&&(cfg.disableChat||!allowed('chat'))||k===0&&(cfg.participantsPane?.enabled===false||!allowed('participants-pane'))
  const root=node('div','meet-room'),head=node('div','meet-head'),desk=node('div','meet-desk')
  root.dir=en?'ltr':'rtl'
  const brand=node('strong','','Meet'),title=node('b','',ticket.name||t('کلاس','Room'))
@@ -85,8 +85,13 @@ function workspace(page,store,conf){
  picker.value=String(prefs.mode??0)
  if(picker.selectedIndex<0)picker.selectedIndex=0
  menu.hidden=true
- const more=button('•••',()=>menu.hidden=!menu.hidden)
- more.title=t('پنل‌ها و چیدمان','Panels and layout')
+ const more=button('•••',()=>{
+ menu.hidden=!menu.hidden
+ for(const item of menu.querySelectorAll('[data-panel]'))item.setAttribute('aria-pressed',String(!panels[Number(item.dataset.panel)].hidden))
+ })
+ more.title=t('اضافه کردن محتوا','Add content')
+ more.setAttribute('aria-label',more.title)
+ menu.append(node('strong','meet-menu-label',more.title))
  const endLabel=t('پایان جلسه برای همه','End meeting for everyone')
  function mayEnd(){
  const state=store.getState()
@@ -133,38 +138,57 @@ function workspace(page,store,conf){
  root.append(head,desk)
  let boxes=[],z=5,mobile=false,savedKey='',activeMobile=1
  const save=()=>{if(!mobile)prefs[savedKey]=boxes;prefs.mode=picker.selectedIndex;try{localStorage.setItem(cacheKey,JSON.stringify(prefs))}catch{}}
+ let nativeSlot=7,previousSpecial=false
+ const slots=()=>prefs['positions-'+savedKey]??={}
+ function openPanel(k){
+ if(blocked(k))return
+ menu.hidden=true
+ if(k===5)return openGroups()
+ if(mobile){activeMobile=k;render()}
+ else{
+ const defaults={1:[0,0,68,74],6:[6,7,64,75],7:[10,8,68,82],8:[20,12,35,70]}
+ boxes[k]??=slots()[k]||defaults[k]||[5,6,44,56]
+ place(k);panels[k].onpointerdown();save()
+ }
+ }
+ function hidePanel(k){
+ if(k===5)store.dispatch({type:'PARTICIPANTS_PANE_CLOSE'})
+ if((k===3||k===8)&&store.getState()['features/chat']?.isOpen)store.dispatch({type:'CLOSE_CHAT'})
+ if(k===1){docMenu.hidden=true;if(media?.pause&&!media.paused)media.pause()}
+ if(mobile){activeMobile=-1;render();menu.hidden=false;return}
+ if(boxes[k])slots()[k]=boxes[k].slice()
+ boxes[k]=null;place(k);save()
+ if(panels.every(p=>p.hidden))menu.hidden=false
+ }
  const panels=names.map((name,k)=>{
  const a=node('section','meet-panel'),h=node('div','meet-h'),body=node('div','meet-body')
  h.append(node('span','','⠿'),node('b','',name))
  a.append(h,body);desk.append(a)
- const front=()=>{if(z>=120){panels.slice().sort((a,b)=>a.style.zIndex-b.style.zIndex).forEach((p,i)=>p.style.zIndex=2+i*2);z=12}a.style.zIndex=z+=2;if(k===1)fit();if(k===5)dockGroups()}
+ const front=()=>{if(z>=120){panels.slice().sort((a,b)=>a.style.zIndex-b.style.zIndex).forEach((p,i)=>p.style.zIndex=2+i*2);z=12}a.style.zIndex=z+=2;if(k===1||k===7)fit();if(k===5)dockGroups()}
  a.onpointerdown=front
- if(k!==1){
- const close=button('×',()=>{if(k===5)store.dispatch({type:'PARTICIPANTS_PANE_CLOSE'});if(mobile){activeMobile=1;render();return}
- boxes[k]=null;place(k);save()})
+ const close=button('×',()=>hidePanel(k))
  close.title=t('بستن پنل','Close panel')
- h.append(close)
- }
- if(k===0||k===3){
- const actions=button('•••',()=>{
- if(k===0)return openGroups()
- store.dispatch({type:'SET_FOCUSED_TAB',tabId:'polls-tab'})
- store.dispatch({type:'OPEN_CHAT',tabId:'polls-tab'})
- })
- actions.title=k===0?t('اتاق‌های گروهی و مدیریت کاربران','Breakout rooms and user management'):t('گفت‌وگو و نظرسنجی','Chat and polls')
- h.insertBefore(actions,h.lastChild)
+ close.setAttribute('aria-label',close.title+' '+name)
+ if(k===0){
+ const actions=button('•••',openGroups)
+ actions.title=t('اتاق‌های گروهی و مدیریت کاربران','Breakout rooms and user management')
+ h.append(actions)
  }
  if(k===1){
- const focus=button('⛶',()=>{picker.selectedIndex=picker.selectedIndex===4?0:4;render()})
- focus.title=t('تغییر نمای ارائه','Toggle focus')
+ const focus=button('⛶',()=>{picker.selectedIndex=picker.selectedIndex===4?0:4;render();openPanel(1)})
+ focus.title=t('نمای تمرکز','Focus')
  h.append(focus)
  }
- if(!blocked(k))menu.append(button(name,()=>{
- menu.hidden=true
- if(k===5)return openGroups()
- if(mobile){activeMobile=k;render();return}
- boxes[k]??=[5,6,44,56];place(k);front();save()
- }))
+ h.append(close)
+ if(!blocked(k)){
+ const add=button(name,()=>{
+ openPanel(k)
+ if(k===7)startBoard()
+ if(k===8)surveyRequest()
+ })
+ add.dataset.panel=String(k)
+ menu.append(add)
+ }
  const heading=a.firstChild
 heading.title=en?'Drag to move. Hold Alt to disable snapping.':'برای جابه‌جایی بکشید؛ برای حرکت آزاد Alt را نگه دارید'
 for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
@@ -231,7 +255,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
 
  return a
  })
- const [people,stage,cameras,chat,notes,groups]=panels.map(p=>p.children[1])
+ const [people,stage,cameras,chat,notes,groups,screenBox,boardBox]=panels.map(p=>p.children[1])
  const presenting=['host','presenter'].includes(ticket.role)
  const docBar=node('div','meet-docbar'),docMenu=node('div','meet-docmenu'),file=node('input')
  const screen=node('video','meet-share'),empty=node('span','meet-empty',t('هنوز محتوایی به اشتراک گذاشته نشده','No content shared'))
@@ -244,7 +268,24 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  docBar.append(docName,back,pageNum,forward,stopFile)
  docBar.hidden=true;screen.hidden=true;info.hidden=true
  stage.classList.add('meet-stage')
- stage.append(empty,screen,docBar,docMenu,file,info)
+ stage.append(empty,docBar,docMenu,file,info)
+ screenBox.classList.add('meet-stage');boardBox.classList.add('meet-stage')
+ const screenHint=node('span','meet-empty',t('هنوز صفحه‌ای به اشتراک گذاشته نشده','No screen is shared'))
+ const boardHint=node('span','meet-empty')
+ screenBox.append(screen,screenHint);boardBox.append(boardHint)
+ function startBoard(){
+ const state=store.getState(),wb=state['features/whiteboard'],config=state['features/base/config']?.whiteboard||cfg.whiteboard
+ const moderator=state['features/base/participants']?.local?.role==='moderator'
+ if(wb?.isOpen){fit();return}
+ if(!allowed('whiteboard')||config?.enabled===false||!config?.collabServerBaseUrl||!conf.getMetadataHandler?.()?.isSupported?.()){
+ boardHint.textContent=t('وایت‌برد برای این کلاس فعال نیست.','Whiteboard is unavailable in this class.');return
+ }
+ if(!moderator&&!wb?.collabDetails){boardHint.textContent=t('منتظر شروع وایت‌برد توسط میزبان','Waiting for the host to start the board');return}
+ boardHint.textContent=t('در حال باز کردن وایت‌برد…','Opening whiteboard…')
+ store.dispatch({type:'SET_WHITEBOARD_OPEN',isOpen:true,userInitiated:moderator})
+ }
+ const launchBoard=button(t('باز کردن وایت‌برد','Open board'),startBoard)
+ boardBox.append(launchBoard)
  const docButton=button('•••',()=>docMenu.hidden=!docMenu.hidden)
  docButton.title=t('افزودن محتوا','Add content')
  if(presenting)panels[1].firstChild.insertBefore(docButton,panels[1].firstChild.lastChild)
@@ -270,9 +311,9 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  }
  function updateStage(){
  screen.hidden=!screenStream
- empty.hidden=!!screenStream||!!media
- docBar.hidden=!!screenStream||!currentFile
- if(media)media.hidden=!!screenStream
+  screenHint.hidden=!!screenStream
+ empty.hidden=!!media
+ docBar.hidden=!currentFile
  }
  async function poll(){
  if(loading||disposed||!ticket.access)return
@@ -304,7 +345,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  forward.hidden=back.hidden=!doc.mine||doc.pages<2
  back.disabled=doc.page<=1;forward.disabled=doc.page>=doc.pages
  stopFile.hidden=!doc.mine&&ticket.role!=='host'
- if(!doc.mine&&media.readyState>=1){
+ if(!doc.mine&&media.readyState>=1&&!panels[1].hidden){
  if(Math.abs(media.currentTime-doc.time)>2)media.currentTime=doc.time
  if(doc.playing&&media.paused)media.play().catch(()=>{})
  if(!doc.playing&&!media.paused)media.pause()
@@ -319,9 +360,10 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  docMenu.hidden=true
  const target=[...page.querySelectorAll('#new-toolbox [aria-label]')].find(b=>/share.*screen|screen.*shar|اشتراک.*صفحه|صفحه.*اشتراک|توقف.*اشتراک/i.test(b.getAttribute('aria-label')))
  if(target)target.click()
- else report(new Error(t('از آیکون اشتراک صفحه در نوار بالا استفاده کنید','Use Share screen in the toolbar')))
+ else screenHint.textContent=t('از گزینهٔ اشتراک صفحه در نوار بالا استفاده کنید','Use Share screen in the toolbar')
  })
- if(allowed('desktop'))docMenu.append(share)
+ if(allowed('desktop'))screenBox.append(share)
+ share.className='meet-share-action'
  for(const [label,accept] of [
  [t('سند و اسلاید','Documents and slides'),'.pdf,.doc,.docx,.ppt,.pptx,.pps,.ppsx,.xls,.xlsx,.odt,.odp,.ods,.txt,.csv,.rtf'],
  [t('تصویر','Image'),'.jpg,.jpeg,.png,.webp,.gif'],
@@ -349,9 +391,19 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  function refreshContent(state,tracks){
  const desktop=tracks.find(tr=>tr.mediaType==='video'&&(tr.videoType||tr.jitsiTrack?.getVideoType?.())==='desktop'&&!tr.muted)
  const source=desktop?.jitsiTrack?.getOriginalStream?.()||null
- if(source!==screenStream){screenStream=source;screen.srcObject=source;updateStage()}
+ if(source!==screenStream){
+ const started=source&&!screenStream
+ screenStream=source;screen.srcObject=source;updateStage()
+ if(started&&panels[6].hidden&&!mobile)openPanel(6)
+ }
+ share.hidden=!!source&&!desktop?.local
+ share.textContent=source?t('توقف اشتراک','Stop sharing'):t('اشتراک صفحه','Share screen')
  const special=state['features/whiteboard']?.isOpen||state['features/etherpad']?.editing||!!state['features/shared-video']?.videoUrl
- page.classList.toggle('meet-special',!!special)
+ nativeSlot=state['features/whiteboard']?.isOpen?7:1
+ if(special&&!previousSpecial&&panels[nativeSlot].hidden&&!mobile)openPanel(nativeSlot)
+ previousSpecial=!!special
+ page.classList.toggle('meet-special',!!special&&!panels[nativeSlot].hidden)
+ if(special)fit()
  }
  function closeContent(){
  disposed=true;clearInterval(timer);release();screen.srcObject=null;page.classList.remove('meet-special')
@@ -514,21 +566,112 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  if(follow)stream.scrollTop=stream.scrollHeight
  }
 
+const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div')
+ pollBox.classList.add('meet-survey')
+ pollBox.append(pollBody,pollStatus)
+ pollStatus.setAttribute('role','status')
+ pollBox.onkeydown=pollBox.onkeyup=e=>e.stopPropagation()
+ let lastPoll='',lastCount=-1,pollBusy=false,pollDraft=false
+ function composePoll(){
+ pollDraft=true
+ pollBody.replaceChildren()
+ const question=node('textarea'),kind=node('select'),options=node('div','meet-options')
+ question.placeholder=t('سؤال نظرسنجی','Poll question');question.maxLength=400;question.rows=2
+ for(const [v,label] of [['single',t('تک‌گزینه‌ای','Single choice')],['multi',t('چندگزینه‌ای','Multiple choice')],['text',t('تشریحی','Written response')]])kind.add(new Option(label,v))
+ function addOption(){
+ if(options.children.length>=12)return
+ const line=node('div'),input=node('input')
+ input.placeholder=t('متن گزینه','Option');input.maxLength=160
+ line.append(input,button('×',()=>line.remove()));options.append(line)
+ }
+ addOption();addOption()
+ const add=button(t('＋ افزودن گزینه','＋ Add choice'),addOption)
+ kind.onchange=()=>{options.hidden=add.hidden=kind.value==='text'}
+ const start=button(t('انتشار نظرسنجی','Publish poll'),()=>{
+ const values=[...options.querySelectorAll('input')].map(x=>x.value.trim()).filter(Boolean)
+ if(!question.value.trim()||kind.value!=='text'&&(values.length<2||new Set(values).size!==values.length)){
+ pollStatus.textContent=t('سؤال و حداقل دو گزینهٔ متفاوت وارد کنید.','Enter a question and at least two different choices.');return
+ }
+ surveyRequest('poll-start',{question:question.value.trim(),kind:kind.value,options:values})
+ })
+ start.className='meet-primary'
+ pollBody.append(question,kind,options,add,start)
+ }
+ function showPoll(data){
+ if(!data){
+ if(!lastPoll&&(pollDraft||pollBody.childNodes.length))return
+ lastPoll='';lastCount=-1
+ if(presenting)composePoll()
+ else pollBody.replaceChildren(node('small','',t('نظرسنجی فعالی وجود ندارد','No active poll')))
+ return
+ }
+ const fresh=data.key!==lastPoll
+ if(!fresh&&pollDraft)return
+ if(fresh||lastCount<0||data.closed!==pollBody.classList.contains('closed')){
+ pollDraft=false;lastPoll=data.key
+ if(fresh&&!data.closed&&panels[8].hidden&&!mobile)openPanel(8)
+ pollBody.classList.toggle('closed',data.closed)
+ pollBody.replaceChildren(node('b','',data.question))
+ const fields=node('div','meet-vote')
+ if(data.kind==='text'){
+ const answer=node('textarea');answer.maxLength=1000;answer.rows=3
+ answer.placeholder=t('پاسخ شما، فقط برای میزبان و ارائه‌دهنده','Only hosts and presenters see your answer')
+ answer.value=data.answer||'';answer.disabled=data.closed;fields.append(answer)
+ }else data.options.forEach((label,i)=>{
+ const line=node('label'),input=node('input')
+ input.type=data.kind==='single'?'radio':'checkbox';input.name='meetVote';input.value=String(i)
+ input.checked=data.answer?.includes(i)||false;input.disabled=data.closed
+ line.append(input,node('bdi','',label),node('small'));fields.append(line)
+ })
+ pollBody.append(fields)
+ if(!data.closed){
+ const vote=button(data.answer?t('تغییر پاسخ','Update answer'):t('ثبت پاسخ','Submit'),()=>{
+ const answer=data.kind==='text'?fields.firstChild.value.trim():[...fields.querySelectorAll(':checked')].map(x=>Number(x.value))
+ if(!answer.length){pollStatus.textContent=t('پاسخ را وارد کنید','Add your answer');return}
+ surveyRequest('poll-vote',{key:data.key,answer})
+ })
+ vote.className='meet-primary';pollBody.append(vote)
+ }
+ pollBody.append(node('small','meet-total'),node('div','meet-responses'))
+ if(presenting)pollBody.append(data.closed?button(t('نظرسنجی جدید','New poll'),composePoll):button(t('پایان نظرسنجی','End poll'),()=>surveyRequest('poll-close',{key:data.key})))
+ }
+ lastCount=data.count
+ pollBody.querySelector('.meet-total').textContent=(data.closed?t('پایان‌یافته · ','Closed · '):'')+number(data.count)+t(' پاسخ',' responses')
+ pollBody.querySelectorAll('label small').forEach((el,i)=>el.textContent=data.totals?number(data.totals[i]):'')
+ if(data.responses)pollBody.querySelector('.meet-responses').replaceChildren(...data.responses.map(x=>node('p','',x)))
+ }
+ async function surveyRequest(cmd='poll-read',args={}){
+ if(disposed||blocked(8))return
+ if(!ticket.access){pollStatus.textContent=t('برای نظرسنجی دوباره وارد کلاس شوید.','Rejoin to use polls.');return}
+ if(pollBusy){if(cmd!=='poll-read')pollBusy.then(()=>surveyRequest(cmd,args));return}
+ pollBusy=(async()=>{
+ try{
+ const data=await rpc(cmd,args)
+ if(disposed)return
+ if(cmd!=='poll-read'){pollDraft=false;lastCount=-1;pollStatus.textContent=cmd==='poll-vote'?t('پاسخ ثبت شد','Answer saved'):''}
+ showPoll(data)
+ }catch{pollStatus.textContent=t('نظرسنجی در دسترس نیست. دسترسی کلاس را بررسی کنید.','Poll unavailable. Check room access.')}
+ })()
+ await pollBusy;pollBusy=false
+ }
+ const pollTimer=ticket.access&&!blocked(8)?setInterval(surveyRequest,3000):null
+ surveyRequest()
  const reset=button(t('بازنشانی چیدمان','Reset layout'),()=>{delete prefs[savedKey];menu.hidden=true;render()})
  const theme=button(t('تغییر تم','Switch theme'),()=>{prefs.light=!prefs.light;page.classList.toggle('meet-light',!!prefs.light);save();menu.hidden=true})
- menu.append(reset,theme)
+ menu.append(node('strong','meet-menu-label',t('چیدمان و ظاهر','Layout and theme')),reset,theme)
  const outside=e=>{if(!docMenu.contains(e.target)&&e.target!==docButton)docMenu.hidden=true;if(!head.contains(e.target))menu.hidden=true;if(!context.contains(e.target))context.hidden=true}
  document.addEventListener('pointerdown',outside)
  function place(k){
  const b=boxes[k],p=panels[k]
  p.hidden=!b||blocked(k)
  if(b)for(const [i,key] of ['left','top','width','height'].entries())p.style[key]=b[i]+'%'
- if(k===1)fit();if(k===5)dockGroups();if(k===3&&store.getState()['features/chat']?.isOpen)dock()
+ if(k===1||k===7)fit();if(k===5)dockGroups();if((k===3||k===8)&&store.getState()['features/chat']?.isOpen)dock()
  }
  function dock(){
  const panel=document.getElementById('sideToolbarContainer')
- if(!panel||panels[3].hidden)return
- const b=chat.getBoundingClientRect()
+ const k=store.getState()['features/chat']?.focusedTab==='polls-tab'?8:3
+ if(!panel||panels[k].hidden)return
+ const b=panels[k].children[1].getBoundingClientRect()
  Object.assign(panel.style,{position:'fixed',left:b.left+'px',top:b.top+'px',width:b.width+'px',height:b.height+'px',zIndex:140})
  }
  function fit(){
@@ -538,12 +681,13 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  page.style.setProperty('--controls-start',(en?head.clientWidth-picker.offsetLeft:picker.offsetLeft+picker.offsetWidth)+10+'px')
  const space=page.querySelector('#videospace')
  if(!space||!root.isConnected)return
- const b=stage.getBoundingClientRect(),p=page.getBoundingClientRect()
+ page.classList.toggle('meet-special',previousSpecial&&!panels[nativeSlot].hidden)
+ const b=panels[nativeSlot].children[1].getBoundingClientRect(),p=page.getBoundingClientRect()
  if(!p.width||!p.height)return
  const ratio=Math.min(b.width/p.width,b.height/p.height)
  const x=b.left-p.left+(b.width-p.width*ratio)/2,y=b.top-p.top+(b.height-p.height*ratio)/2
  page.style.setProperty('--meet-transform','translate('+x+'px,'+y+'px) scale('+ratio+')')
- page.style.setProperty('--meet-layer',String(Number(panels[1].style.zIndex||2)+1))
+ page.style.setProperty('--meet-layer',String(Number(panels[nativeSlot].style.zIndex||2)+1))
  }
  function render(){
  mobile=page.clientWidth<790
@@ -562,7 +706,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  page.append(root);page.classList.add('meet-live');page.classList.toggle('meet-light',!!prefs.light)
  render()
  const observer=new ResizeObserver(()=>{if(mobile!==(page.clientWidth<790))render();else fit()})
- observer.observe(page);observer.observe(stage);observer.observe(picker);observer.observe(chat);observer.observe(groups)
+ observer.observe(page);observer.observe(stage);observer.observe(picker);observer.observe(chat);observer.observe(groups);observer.observe(boardBox);observer.observe(pollBox)
  let prevRoster='',tiles=new Map()
  function refresh(state){
  end.hidden=!mayEnd()
@@ -606,7 +750,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  store.dispatch({type:'CLOSE_CHAT'})
  showChat(c.privateMessageRecipient?.id||'')
  }else{
- if(panels[3].hidden)showChat(thread)
+ if(c.focusedTab==='polls-tab'){if(panels[8].hidden)openPanel(8)}else if(panels[3].hidden)showChat(thread)
  dock()
  }
  }
@@ -633,7 +777,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  for(const [key,item] of tiles)if(!current.has(key)){item.v.srcObject=null;item.tile.remove();tiles.delete(key)}
  }
  return {refresh,destroy(){
- closeContent();portals.disconnect();menuResize.disconnect()
+ clearInterval(pollTimer);closeContent();portals.disconnect();menuResize.disconnect()
  for(const event of triggers)document.removeEventListener(event,remember,true)
  observer.disconnect();document.removeEventListener('pointerdown',outside)
  for(const {v} of tiles.values())v.srcObject=null

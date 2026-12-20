@@ -82,6 +82,29 @@ try{
   return action==='view'?response.text():response.json()
  }
  await share('invalid','status',{},{},403)
+ const prompt={question:'رنگ؟',options:['آبی','قرمز'],kind:'single'}
+ await share(participant.access,'poll-start',prompt,{},403)
+ for(const kind of ['single','multi','text']){
+  const poll=await share(teacher.access,'poll-start',{...prompt,kind})
+  const key=poll.key
+  await share(participant.access,'poll-close',{key},{},403)
+  if(kind==='single')await share(participant.access,'poll-vote',{key,answer:[0,1]},{},400)
+  const answer=kind==='text'?'پاسخ من':kind==='single'?[1]:[0,1]
+  for(let i=0;i<2;i++){
+   const reply=await share(participant.access,'poll-vote',{key,answer})
+   assert.equal(reply.count,1)
+   assert.deepEqual(reply.answer,answer)
+   assert.equal(reply.responses,undefined)
+   assert.equal(reply.totals,undefined)
+  }
+  const results=await share(teacher.access,'poll-close',{key})
+  if(kind==='text')assert.deepEqual(results.responses,[answer])
+  else assert.deepEqual(results.totals,kind==='single'?[0,1]:[1,1])
+  const closed=await share(participant.access,'poll-read')
+  assert.equal(closed.closed,true)
+  assert.equal(closed.responses,undefined)
+  await share(participant.access,'poll-vote',{key,answer},{},409)
+ }
  await share(participant.access,'start',{name:'x.png',size:4},{},403)
  await share(teacher.access,'start',{name:'x.html',size:4},{},415)
  const {key}=await share(teacher.access,'start',{name:'test.mp4',size:4})
