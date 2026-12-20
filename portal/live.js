@@ -8,6 +8,39 @@ if(!ticket?.jwt||ticket.expires<=Date.now())return
 document.documentElement.classList.add('meet-session')
 const cfg=window.config, en=ticket.lang==='en'
 const t=(fa,english)=>en?english:fa
+// Earlier builds stored a role label in both the JWT and the persisted display name.
+function clean(value){
+ const name=String(value||'').trim()
+ return name.replace(/^(?:guest|مهمان|میهمان)\s*[·•|]\s*/iu,'')
+  .replace(/\s*[·•|]\s*(?:guest|مهمان|میهمان)$/iu,'')
+  .replace(/\s+\((?:guest|مهمان|میهمان)\)$/iu,'').trim()||name
+}
+let nameEdited=false,seeded=false,preSeeded=false
+document.addEventListener('input',e=>{
+ if(e.target.id==='premeeting-name-input')nameEdited=true
+},true)
+function seedDisplayName(store,state,pre){
+ const settings=state['features/base/settings']
+ if(!settings||nameEdited||seeded&&(!pre||preSeeded))return
+ seeded=true
+ if(pre)preSeeded=true
+ const displayName=clean(ticket.displayName||settings.displayName)
+ if(displayName&&displayName!==settings.displayName){
+ store.dispatch({type:'SETTINGS_UPDATED',settings:{displayName}})
+ }
+}
+// Invoke the original device action, keeping the main mute button untouched.
+function openOptions(e){
+ if(e.type==='keydown'&&!(e.key==='ContextMenu'||e.shiftKey&&e.key==='F10'))return
+ const group=e.target.closest?.('.settings-button-container')
+ if(!group||!group.closest('#new-toolbox,.premeeting-screen'))return
+ const trigger=group.querySelector('.settings-button-small-icon:not(.settings-button-small-icon--disabled) [role="button"],#audio-settings-button,#video-settings-button')
+ if(!trigger||trigger.closest('.settings-button-small-icon--disabled'))return
+ e.preventDefault();e.stopPropagation()
+ trigger.click()
+}
+document.addEventListener('contextmenu',openOptions,true)
+document.addEventListener('keydown',openOptions,true)
 const allowed=k=>!cfg.toolbarButtons||cfg.toolbarButtons.includes(k)
 const number=n=>n.toLocaleString(en?'en':'fa')
 const names=[t('کاربران','Users'),t('اسناد و ارائه','Documents'),t('دوربین‌ها','Cameras'),t('گفت‌وگو','Chat'),t('یادداشت شخصی','Personal notes'),t('اتاق‌های گروهی','Breakout rooms')]
@@ -73,6 +106,7 @@ function workspace(page,store,conf){
  if(e.target.closest('.meet-dropdown'))return
  anchor=e.target.closest('#new-toolbox [role=button],#new-toolbox button,#new-toolbox .toolbox-button-wth-dialog,#new-toolbox .toolbox-icon')
  if(!anchor&&e.target.closest('#new-toolbox'))anchor=e.target
+ if(anchor?.closest('.settings-button-small-icon'))anchor=anchor.closest('.settings-button-container')||anchor
  }
  function alignPanel(el){
  const target=el.meetTrigger
@@ -348,7 +382,6 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  try{note.value=localStorage.getItem(cacheKey+'.note')||''}catch{}
  note.oninput=()=>{try{localStorage.setItem(cacheKey+'.note',note.value)}catch{}}
  notes.append(note)
- const clean=s=>String(s||'')
  const who=p=>clean(p.name||p.displayName||p.userContext?.name||(p.local?ticket.displayName:''))||t('شرکت‌کننده','Participant')
  const role=p=>{
  const r=p.local?ticket.role:p.userContext?.classRole
@@ -463,8 +496,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  if(thread){
  threads.replaceChildren(new Option(t('انتخاب مخاطب','Select recipient'),'*'))
  for(const [id,name] of [...choices].sort(([a],[b])=>(unread.get(b)||0)-(unread.get(a)||0))){
- const suffix=[...choices.values()].filter(n=>n===name).length>1?' · '+id.slice(-4):''
- threads.add(new Option(name+suffix+(unread.has(id)?' · '+number(unread.get(id)):'')+(!peers.has(id)?t(' (خارج شده)',' (left)'):''),id))
+ threads.add(new Option(name+(unread.has(id)?' · '+number(unread.get(id)):'')+(!peers.has(id)?t(' (خارج شده)',' (left)'):''),id))
  }
  threads.value=thread
  }
@@ -563,7 +595,6 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  row.oncontextmenu=row.onclick=e=>openMenu(e,p,row)
  row.onkeydown=e=>{if(['Enter',' ','ContextMenu'].includes(e.key))openMenu(e,p,row)}
  }
- if(p.local)row.append(node('small','',t('شما','You')))
  if(p.raisedHandTimestamp)row.append(node('small','',t('دست بالا','Hand raised')))
  row.classList.toggle('speaking',!!p.dominantSpeaker);people.append(row)
  }
@@ -617,6 +648,7 @@ function sync(){
  const state=store.getState(),conf=state['features/base/conference']?.conference
  const page=document.getElementById('videoconference_page')
  const pre=document.querySelector('.premeeting-screen:has([data-testid="prejoin.screen"])')
+ seedDisplayName(store,state,pre)
  if(pre){
  pre.dir=en?'ltr':'rtl'
  const title=pre.querySelector('h1')
@@ -636,6 +668,7 @@ function sync(){
  page.classList.add('meet-live')
  mounted?.refresh(state)
 }
+document.addEventListener('DOMContentLoaded',sync)
 window.addEventListener('load',sync)
 window.setInterval(sync,1200)
 })()

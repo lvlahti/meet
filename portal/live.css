@@ -145,3 +145,6 @@
 .meet-session .premeeting-screen :is(button,[role=button]){border-radius:9px}
 .meet-session .premeeting-screen #new-toolbox{visibility:visible!important}
 .meet-session #videoconference_page:has(.premeeting-screen)::before{display:none}
+.meet-session :is(#new-toolbox,.premeeting-screen) .settings-button-small-icon{opacity:0!important;pointer-events:none!important}
+.meet-session :is(#new-toolbox,.premeeting-screen) .settings-button-small-icon *{pointer-events:none!important}
+.meet-session :is(#new-toolbox,.premeeting-screen) .settings-button-small-icon:focus-within{opacity:1!important}
