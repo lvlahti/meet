@@ -62,6 +62,11 @@ dc up -d
 web=http://127.0.0.1:13101
 curl --retry 15 --retry-all-errors --retry-delay 3 -fsS "$web/admin" -o "$D/admin.check"
 grep -q 'function dashboard(' "$D/admin.check"
+grep -q 'src="/settings.js"' "$D/admin.check"
+curl -fsS "$web/settings.js" -o "$D/settings.check"
+grep -q 'MeetSettings' "$D/settings.check"
+curl -fsS "$web/class/test-link" -o "$D/class.check"
+grep -q 'function enterRoom' "$D/class.check"
 curl -fsS "$web/012345678901234567890123456789012345678901234567" -o "$D/native.check"
 grep -q 'src="/classroom.js"' "$D/native.check"
 grep -q 'libs/app.bundle' "$D/native.check"

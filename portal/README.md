@@ -30,3 +30,9 @@ Before inviting users, test a host and a participant from independent browsers, 
 Deployment references
 - https://github.com/jitsi/docker-jitsi-meet/releases/tag/stable-11509-2
 - https://jitsi.github.io/handbook/docs/devops-guide/devops-guide-docker/
+
+## Updating the integrated deployment
+
+From portal, run git pull --ff-only then sudo bash update.sh during a maintenance window. This rebuilds both the Jitsi frontend and the API, checks the class routes and restarts the admin session.
+
+Class overrides are validated on save. Default values inherit the server settings. Toolbar controls are preferences, not authorization. Enabling a control does not provision Jibri, Jigasi, whiteboard or file storage. Access history measures issued tickets, not attendance. Disabling or deleting a room blocks new tickets, not already issued tokens.

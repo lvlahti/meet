@@ -52,4 +52,6 @@ fi
 curl -fsS https://meet.lvlahti.ir/admin -o "$D/public.check"
 grep -q 'function dashboard(' "$D/public.check"
 curl -fsS https://meet.lvlahti.ir/classroom.js -o /dev/null
+curl -fsS https://meet.lvlahti.ir/settings.js -o "$D/public-settings.check"
+grep -q 'MeetSettings' "$D/public-settings.check"
 echo 'Meet web is online. Test with two separate browsers.'

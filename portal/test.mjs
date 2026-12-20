@@ -21,7 +21,14 @@ try{
  await start()
  for(const path of ["/admin","/demo","/options.js","/Vazirmatn.woff2"]){const r=await fetch("http://127.0.0.1:3186"+path);assert.equal(r.status,200);await r.arrayBuffer()}
  await post('list',{},401);await post('login',{password})
- const room=await post('save',{name:'آزمون',users:[{name:'test',role:'host',password},{name:'second',role:'participant',password}],config:{prejoin:true},password})
+ const room=await post('save',{name:'آزمون',users:[{name:'test',role:'host',password},{name:'second',role:'participant',password}],slug:'design-01',config:{prejoin:true,'tileView.numberOfVisibleTiles':16,'lobby.enableChat':false},password})
+ assert.equal((await post('info',{id:'design-01'})).id,room.id)
+ await post('save',{name:'duplicate',users:[],slug:'design-01',config:{}},422)
+ await post('save',{name:'bad',users:[],config:{bosh:'no'}},400)
+ assert.equal((await post('join',{id:room.id,manager:true})).role,'host')
+ const prior=cookie;cookie=''
+ await post('join',{id:room.id,manager:true},401)
+ cookie=prior
  const auth={name:'test',password,id:room.id,roomPass:password}
  await post('join',{...auth,password:'bad'},403)
  await post('join',{...auth,roomPass:''},403)
@@ -39,6 +46,13 @@ try{
   assert.equal(token.room,room.id)
   assert.equal(token.context.user.affiliation,role)
  }
- await post('logout');await post('list',{},401)
+ const modified=(await post('list'))[0]
+ assert.equal(modified.config['tileView.numberOfVisibleTiles'],16)
+ assert.ok((await post('list',{id:room.id,history:true})).length>0)
+ const locked=await post('save',{...modified,password:'',active:false})
+ await post('join',auth,423)
+ await post('save',{id:locked.id,version:locked.version,remove:true})
+ assert.equal((await post('list')).length,0)
+ await post('logout');await post('info',{id:room.id},404);await post('list',{},401)
  console.log('PASS')
 }finally{if(child.exitCode===null)await stop();unlinkSync(DB);rmdirSync(dir)}

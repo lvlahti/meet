@@ -1,3 +1,4 @@
+import './settings.js'
 import http from 'node:http'
 import {DatabaseSync} from 'node:sqlite'
 import {randomBytes,scrypt,timingSafeEqual,createHmac} from 'node:crypto'
@@ -24,7 +25,9 @@ const sessions=new Map(), attempts=new Map()
 setInterval(()=>{for(const m of [sessions,attempts])for(const [k,v] of m)if(v.exp<Date.now())m.delete(k)},60000).unref()
 const read=id=>JSON.parse(db.prepare('SELECT data FROM rooms WHERE id=?').get(id)?.data||'null')
 const clean=r=>({...r,password:!!r.password,users:r.users.map(({name,role})=>({name,role}))})
-const flags=['startWithAudioMuted','startWithVideoMuted','requireDisplayName','startLowBandwidthMode','prejoin']
+db.exec("CREATE UNIQUE INDEX IF NOT EXISTS room_slug ON rooms(json_extract(data,'$.slug')) WHERE json_extract(data,'$.slug') != ''")
+db.exec('CREATE TABLE IF NOT EXISTS visits(room TEXT,at INTEGER,role TEXT,guest INTEGER); CREATE INDEX IF NOT EXISTS room_visits ON visits(room,at)')
+const settings=readFileSync('settings.js')
 const enc=x=>Buffer.from(JSON.stringify(x)).toString('base64url')
 function ticket(r,user){
  const domain=env.JITSI_DOMAIN,secret=env.JWT_APP_SECRET
@@ -43,10 +46,11 @@ http.createServer(async(req,res)=>{
  try{
  const path=req.url
  if(req.method==='GET'){
+ if(path==='/settings.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');return res.end(settings)}
  if(path==='/demo'){res.setHeader('Content-Type','text/html; charset=utf-8');return res.end(demo)}
  if(path==='/options.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');return res.end(options)}
  if(path==='/Vazirmatn.woff2'){res.setHeader('Content-Type','font/woff2');return res.end(font)}
- if(!/^\/(admin\/?|class\/[a-f0-9]{48})?$/.test(path))fail(404)
+ if(!/^\/(admin\/?|class\/[a-zA-Z0-9._-]+)?$/.test(path))fail(404)
  res.setHeader('Content-Type','text/html; charset=utf-8');return res.end(html)
  }
  if(req.method!=='POST'||req.headers.origin!==origin||req.headers['content-type']!=='application/json')fail(403)
@@ -54,7 +58,12 @@ http.createServer(async(req,res)=>{
  for await(const part of req){raw+=part;check(raw.length<65536)}
  const b=JSON.parse(raw),sid=req.headers.cookie?.match(/(?:^|; )meet=([a-f0-9]+)/)?.[1]
  const id=typeof b.id==='string'?b.id:'',r=read(id)
- if(path==='/info'&&r)return send({name:r.name,guest:r.guest,password:!!r.password})
+ if(path==='/info'){
+  const room=r||JSON.parse(db.prepare("SELECT data FROM rooms WHERE json_extract(data,'$.slug')=?").get(id.toLowerCase())?.data||'null')
+  if(!room||!id)fail(404)
+  return send({id:room.id,name:room.name,guest:room.guest,password:!!room.password,active:room.active!==false})
+ }
+ const manager=sessions.get(sid)?.exp>Date.now()
  if(['/login','/join'].includes(path)){
  const ip=secure?req.headers['x-forwarded-for']?.split(',').at(-1):req.socket.remoteAddress
  let a=attempts.get(ip)
@@ -67,16 +76,39 @@ http.createServer(async(req,res)=>{
  return send({})
  }
  if(!r)fail(404)
+ if(r.active===false)fail(423)
+ const issue=u=>{
+  const video=ticket(r,u)
+  if(video)db.prepare('INSERT INTO visits VALUES (?,?,?,?)').run(id,Date.now(),u.role,Number(b.guest===true&&!b.manager))
+  return send({role:u.role,name:r.name,config:r.config,video})
+ }
+ if(b.manager===true){
+  if(!manager)fail(401)
+  return issue({name:'Meet Admin',role:'host'})
+ }
  const u=b.guest&&r.guest?{name:'Guest · '+b.name,role:'participant'}:r.users.find(x=>x.name===b.name)
  if(!u||!b.name?.trim()||b.name.length>64||u.password&&!await verify(b.password,u.password)||r.password&&!await verify(b.roomPass,r.password))fail(403)
  if(read(id)?.version!==r.version)fail(409)
- return send({role:u.role,config:r.config,video:ticket(r,u)})
+ return issue(u)
  }
  if(!(sessions.get(sid)?.exp>Date.now()))fail(401)
  if(path==='/logout'){sessions.delete(sid);return send({})}
+ if(path==='/list'&&b.history){
+  if(!r)fail(404)
+  return send(db.prepare('SELECT at,role,guest FROM visits WHERE room=? ORDER BY at DESC LIMIT 100').all(id))
+ }
+ if(path==='/save'&&b.remove===true){
+  if(!r||r.version!==b.version)fail(409)
+  db.exec('BEGIN')
+  try{db.prepare('DELETE FROM visits WHERE room=?').run(id);db.prepare('DELETE FROM rooms WHERE id=?').run(id);db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}
+  return send({})
+ }
  if(path==='/list')return send(db.prepare('SELECT data FROM rooms ORDER BY rowid DESC').all().map(x=>clean(JSON.parse(x.data))))
  if(path!=='/save')fail(404)
  check(!id||r);check(b.name.trim()&&b.name.length<=100&&Array.isArray(b.users)&&b.users.length<=100)
+ const slug=(b.slug||'').trim().toLowerCase()
+ check(!slug||/^[a-z0-9][a-z0-9._-]{1,39}$/.test(slug))
+ const config=MeetSettings.normalize(b.config)
  const users=[]
  for(const u of b.users){
  const name=u.name.trim(),old=r?.users.find(x=>x.name===name)
@@ -84,8 +116,8 @@ http.createServer(async(req,res)=>{
  check(u.password?u.password.length>=10:old)
  users.push({name,role:u.role,password:u.password?await hash(u.password):old.password})
  }
- check(users.some(x=>x.role==='host'))
- const room={id:id||random(),version:random(),name:b.name.trim(),users,guest:b.guest===true,password:b.clear?'':b.password?await hash(b.password):r?.password||'',config:Object.fromEntries(flags.map(k=>[k,!!b.config[k]]))}
+ if(slug&&db.prepare("SELECT 1 FROM rooms WHERE json_extract(data,'$.slug')=? AND id<>?").get(slug,id))fail(422)
+ const room={slug,active:b.active!==false,created:r?r.created||null:Date.now(),updated:Date.now(),id:id||random(),version:random(),name:b.name.trim(),users,guest:b.guest===true,password:b.clear?'':b.password?await hash(b.password):r?.password||'',config}
  if(id&&read(id).version!==b.version)fail(409)
  db.prepare('INSERT OR REPLACE INTO rooms VALUES(?,?)').run(room.id,JSON.stringify(room))
  send(clean(room))

@@ -1,6 +1,6 @@
 FROM node:24-alpine
 WORKDIR /app
-COPY server.mjs portal.html index.html options.js Vazirmatn.woff2 OFL.txt ./
+COPY settings.js server.mjs portal.html index.html options.js Vazirmatn.woff2 OFL.txt ./
 RUN mkdir /data && chown node:node /data
 USER node
 ENV DB=/data/meet.sqlite BIND=0.0.0.0

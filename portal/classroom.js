@@ -10,15 +10,26 @@
         location.replace('/class/' + id)
         return
     }
-    const { prejoin, ...options } = ticket.config
-    Object.assign(window.config, {
-        startWithAudioMuted: !!options.startWithAudioMuted,
-        startWithVideoMuted: !!options.startWithVideoMuted,
-        startLowBandwidthMode: !!options.startLowBandwidthMode,
-        requireDisplayName: !!options.requireDisplayName,
-        defaultLanguage: ticket.lang === 'en' ? 'en' : 'fa',
-        prejoinConfig: { ...window.config.prejoinConfig, enabled: !!prejoin }
-    })
+    const cfg=window.config
+    let buttons
+    for (const [key,value] of Object.entries(MeetSettings.normalize(ticket.config))) {
+        if (key.startsWith('button.')) {
+            const name=key.slice(7)
+            buttons ??= new Set(cfg.toolbarButtons || MeetSettings.toolbar)
+            if (value) buttons.add(name)
+            else buttons.delete(name)
+            continue
+        }
+        const [group,field]=(key==='prejoin'?'prejoinConfig.enabled':key).split('.')
+        if (field) cfg[group]={...cfg[group],[field]:value}
+        else cfg[group]=value
+    }
+    if (buttons) {
+        buttons.add('hangup')
+        cfg.toolbarButtons=[...buttons]
+    }
+    if(ticket.name)cfg.localSubject=ticket.name
+    cfg.defaultLanguage=ticket.lang==='en'?'en':'fa'
     // Jitsi reads the JWT from the fragment. It never goes in an HTTP query.
     history.replaceState(null, '', '/' + id + '#jwt=' + ticket.jwt)
 })()
