@@ -33,7 +33,12 @@ try{
  await post('login',{password})
  assert.equal((await post('list'))[0].users[1].role,'presenter')
  assert.equal((await post('join',{...auth,guest:true})).role,'participant')
- assert.ok((await post('join',auth)).video.jwt)
+ for(const [name,role] of [['test','owner'],['second','member']]){
+  const {video}=await post('join',{...auth,name})
+  const token=JSON.parse(Buffer.from(video.jwt.split('.')[1],'base64url'))
+  assert.equal(token.room,room.id)
+  assert.equal(token.context.user.affiliation,role)
+ }
  await post('logout');await post('list',{},401)
  console.log('PASS')
 }finally{if(child.exitCode===null)await stop();unlinkSync(DB);rmdirSync(dir)}

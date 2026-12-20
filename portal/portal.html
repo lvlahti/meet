@@ -182,13 +182,10 @@ async function join(){
  app.firstChild.onsubmit=async e=>{e.preventDefault()
  const result=await api('join',{id,name:$('user').value,password:$('pwd').value,guest:$('asGuest')?.checked,roomPass:$('rp')?.value})
  if(!result.video){err.textContent=t('ورود موفق بود. سرور تماس هنوز تنظیم نشده است.','Signed in. Video server is not configured.');return}
- const {domain,jwt}=result.video,{prejoin,...config}=result.config
- const script=document.createElement('script');script.src='https://'+domain+'/external_api.js'
- script.onerror=()=>err.textContent=t('اتصال به سرور تماس انجام نشد.','Video server unavailable.')
- script.onload=()=>{live=true;err.textContent='';app.innerHTML='<div id=call></div>'
- const call=new JitsiMeetExternalAPI(domain,{roomName:id,jwt,parentNode:$('call'),width:'100%',height:'100%',lang:en?'en':'fa',configOverwrite:{...config,prejoinConfig:{enabled:prejoin}}})
- call.addListener('readyToClose',()=>location.reload())}
- document.head.append(script)}
+ const {jwt}=result.video
+ sessionStorage.setItem('meet.class.'+id,JSON.stringify({jwt,config:result.config,lang:en?'en':'fa',expires:Date.now()+3590000}))
+ location.replace('/'+id)}
+
  })
 }
 isClass?join():list()

@@ -30,7 +30,7 @@ function ticket(r,user){
  const domain=env.JITSI_DOMAIN,secret=env.JWT_APP_SECRET
  if(!domain||!secret||secret.length<32||!env.JWT_APP_ID)return null
  const now=Math.floor(Date.now()/1000)
- const data=enc({alg:'HS256',typ:'JWT'})+'.'+enc({iss:env.JWT_APP_ID,aud:'jitsi',sub:env.JWT_SUB||domain,room:r.id,iat:now,exp:now+3600,context:{user:{name:user.name,moderator:user.role==='host'?'true':'false'}}})
+ const data=enc({alg:'HS256',typ:'JWT'})+'.'+enc({iss:env.JWT_APP_ID,aud:'jitsi',sub:env.JWT_SUB||domain,room:r.id,iat:now,exp:now+3600,context:{user:{name:user.name,affiliation:user.role==='host'?'owner':'member',moderator:user.role==='host'?'true':'false'}}})
  return {domain,jwt:data+'.'+createHmac('sha256',secret).update(data).digest('base64url')}
 }
 const demo=readFileSync('index.html'),options=readFileSync('options.js')

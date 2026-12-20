@@ -1,3 +1,6 @@
+<!--#if expr="$meet_panel" -->
+<!--#include virtual="/classroom.html" -->
+<!--#else -->
 <!-- lang="en" is a pre-JS fallback; modules/translation/translation.js overrides it dynamically at runtime once initialized -->
 <html lang="en" itemscope itemtype="http://schema.org/Product" prefix="og: http://ogp.me/ns#" xmlns="http://www.w3.org/1999/html">
   <head>
@@ -199,6 +202,7 @@
     <script><!--#include virtual="/config.js" --></script><!-- adapt to your needs, i.e. set hosts and bosh path -->
     <script><!--#include virtual="/interface_config.js" --></script>
     <!-- Starts downloading config.js (when not inlined) and the dynamic branding before the app bundle. Optional. -->
+    <script src="/classroom.js"></script>
     <script src="libs/preload.min.js?v=139"></script>
     <script src="libs/lib-jitsi-meet.min.js?v=139"></script>
     <script src="libs/app.bundle.min.js?v=139"></script>
@@ -216,3 +220,5 @@
     <div id="react" role="main"></div>
   </body>
 </html>
+
+<!--#endif -->
