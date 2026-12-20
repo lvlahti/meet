@@ -888,6 +888,28 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  render()
  const observer=new ResizeObserver(()=>{if(mobile!==(page.clientWidth<790))render();else fit()})
  observer.observe(page);observer.observe(stage);observer.observe(picker);observer.observe(chat);observer.observe(groups);observer.observe(boardBox);observer.observe(pollBox);observer.observe(pollSlot)
+ const levelEvent=window.JitsiMeetJS?.events?.conference?.TRACK_AUDIO_LEVEL_CHANGED||'conference.audioLevelsChanged'
+ const microphones=new Map(),voiceTimers=new Map()
+ function statusIcon(kind,label,path){
+ const icon=node('span','meet-status-'+kind)
+ icon.title=label;icon.setAttribute('role','img');icon.setAttribute('aria-label',label)
+ icon.innerHTML='<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">'+path+'</svg>'
+ return icon
+ }
+ function setVoice(icon,on){
+ const label=on?t('در حال صحبت','Speaking'):t('میکروفون روشن','Microphone on')
+ icon.classList.toggle('talking',on);icon.title=label;icon.setAttribute('aria-label',label)
+ }
+ function onLevel(id,level){
+ if(!(level>0.025)||!microphones.has(id))return
+ if(!voiceTimers.has(id))setVoice(microphones.get(id),true)
+ clearTimeout(voiceTimers.get(id))
+ voiceTimers.set(id,setTimeout(()=>{
+ voiceTimers.delete(id)
+ if(microphones.has(id))setVoice(microphones.get(id),false)
+ },450))
+ }
+ conf.on?.(levelEvent,onLevel)
  let prevRoster='',tiles=new Map()
  function refresh(state){
  overflowTrigger()
@@ -906,9 +928,13 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  updateGroups();refreshContent(state,tracks)
  roster=all
  for(const p of all)known.set(p.id,who(p))
- const hash=JSON.stringify(all.map(p=>[p.id,who(p),role(p),p.raisedHandTimestamp,!!p.dominantSpeaker,canSend(state,p),conf.getParticipantById?.(p.id)?.getProperty?.('meetChatColor')]))
+ const mod=state['features/av-moderation']||{}
+ const unmuted=new Set(tracks.filter(x=>x.mediaType==='audio'&&!x.muted&&!x.jitsiTrack?.isMuted?.()).map(x=>x.local?participants.local?.id:x.participantId))
+ const micState=p=>unmuted.has(p.id)?'on':
+ (!mod.audioModerationEnabled||p.role==='moderator'||(p.local?mod.audioUnmuteApproved:mod.audioWhitelist?.[p.id]))?'muted':''
+ const hash=JSON.stringify(all.map(p=>[p.id,who(p),role(p),p.raisedHandTimestamp,micState(p),canSend(state,p),conf.getParticipantById?.(p.id)?.getProperty?.('meetChatColor')]))
  if(hash!==prevRoster){
- prevRoster=hash;people.replaceChildren()
+ prevRoster=hash;people.replaceChildren();microphones.clear()
  ;[t('میزبان','Hosts'),t('ارائه‌دهنده','Presenters'),t('شرکت‌کننده','Participants')].forEach((label,index)=>{
  const list=all.filter(p=>role(p)===index)
  if(!list.length)return
@@ -921,8 +947,20 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  row.oncontextmenu=row.onclick=e=>openMenu(e,p,row)
  row.onkeydown=e=>{if(['Enter',' ','ContextMenu'].includes(e.key))openMenu(e,p,row)}
  }
- if(p.raisedHandTimestamp)row.append(node('small','',t('دست بالا','Hand raised')))
- row.classList.toggle('speaking',!!p.dominantSpeaker);people.append(row)
+ const status=node('span','meet-user-status'),mic=micState(p)
+ if(mic){
+ const muted=mic==='muted'
+ const icon=statusIcon('mic',muted?t('میکروفون بسته','Muted'):t('میکروفون روشن','Microphone on'),
+ '<path d="M12 16v5m-3 0h6"/>'+(muted?
+ '<path d="M3 3l18 18M9 4a3 3 0 0 1 6 1v5M9 9v1a3 3 0 0 0 3 3M5 10a7 7 0 0 0 11 6M19 10q0 2-1 3"/>':
+ '<rect x="9" y="2" width="6" height="11" rx="3"/><path d="M6 10a6 6 0 0 0 12 0"/><path class="voice-waves" d="M3 6v6m18-6v6"/>'))
+ if(!muted){microphones.set(p.id,icon);setVoice(icon,voiceTimers.has(p.id))}
+ else icon.classList.add('muted')
+ status.append(icon)
+ }
+ if(p.raisedHandTimestamp)status.append(statusIcon('hand',t('دست بالا','Hand raised'),'<path d="M7 13V5a1.5 1.5 0 0 1 3 0v6V3a1.5 1.5 0 0 1 3 0v8-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v9a7 7 0 0 1-12 5l-5-7q0-3 3-2z"/>'))
+ if(status.childElementCount)row.append(status)
+ people.append(row)
  }
  })
  }
@@ -972,6 +1010,8 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  return {refresh,destroy(){
  if(mergedButtons&&store.getState()['features/toolbox']?.toolbarButtons===mergedButtons)store.dispatch({type:'SET_TOOLBAR_BUTTONS',toolbarButtons:originalButtons})
  conf.off?.(colorEvent,receiveColor)
+ conf.off?.(levelEvent,onLevel)
+ for(const timer of voiceTimers.values())clearTimeout(timer)
  clearInterval(pollTimer);closeContent();portals.disconnect();menuResize.disconnect()
  for(const event of triggers)document.removeEventListener(event,remember,true)
  observer.disconnect();document.removeEventListener('pointerdown',outside)

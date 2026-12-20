@@ -262,3 +262,12 @@
 .meet-group-row+.meet-group-row{border-top:1px solid var(--line)}
 .meet-group-row select{max-width:55%;text-overflow:ellipsis}
 .meet-room .meet-group-row button:hover{background:var(--bg)}
+.meet-user-status{display:flex;direction:ltr;align-items:center;gap:7px;flex:none;margin-inline-start:0;margin-left:0;margin-right:auto}
+.meet-room[dir=ltr] .meet-user-status{margin-left:auto;margin-right:0}
+.meet-user-status span{display:flex;align-items:center}
+.meet-status-mic.muted{opacity:.66}
+.meet-status-mic:not(.talking) .voice-waves{display:none}
+.meet-status-mic.talking{color:#73d9a1}
+.meet-status-hand{color:#ffce67}
+.meet-light .meet-status-hand{color:#975300}
+.meet-light .meet-status-mic.talking{color:#087642}
