@@ -1,0 +1,13 @@
+services:
+  whiteboard:
+    image: jitsi/excalidraw-backend:2026.3.0
+    restart: unless-stopped
+    networks:
+      meet.jitsi:
+        aliases: [whiteboard.meet.jitsi]
+  web:
+    depends_on:
+      - jvb
+      - whiteboard
+    environment:
+      WHITEBOARD_COLLAB_SERVER_URL_BASE: http://whiteboard.meet.jitsi

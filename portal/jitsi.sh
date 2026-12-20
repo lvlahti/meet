@@ -8,7 +8,11 @@ grep -qx 'ORIGIN=https://meet.lvlahti.ir' .env
 D="$PWD/.runtime"
 mkdir -p "$D"
 chmod 700 "$D"
-dc(){ docker compose --project-directory "$D" --env-file "$D/jitsi.env" -p meet-video -f "$D/compose.yml" "$@"; }
+extra=()
+if [[ -f "$D/whiteboard.enabled" || "${MEET_BOARD:-}" == 1 ]]; then
+ extra=(-f "$PWD/whiteboard.yml")
+fi
+dc(){ docker compose --project-directory "$D" --env-file "$D/jitsi.env" -p meet-video -f "$D/compose.yml" "${extra[@]}" "$@"; }
 case ${1:-} in
  status) dc ps; exit;;
  stop) dc stop; exit;;
@@ -59,6 +63,7 @@ cp ../index.html "$D/entry.html"
 dc config -q
 docker build -f Dockerfile.jitsi -t lvlahti/meet-web:11509-2 .
 dc up -d
+if (("${#extra[@]}")); then touch "$D/whiteboard.enabled"; fi
 web=http://127.0.0.1:13101
 curl --retry 15 --retry-all-errors --retry-delay 3 -fsS "$web/admin" -o "$D/admin.check"
 grep -q 'function dashboard(' "$D/admin.check"
@@ -71,5 +76,11 @@ curl -fsS "$web/012345678901234567890123456789012345678901234567" -o "$D/native.
 grep -q 'src="/classroom.js"' "$D/native.check"
 grep -q 'libs/app.bundle' "$D/native.check"
 dc exec -T prosody sh -c 'test -f /prosody-plugins/mod_token_affiliation.lua'
+if (("${#extra[@]}")); then
+ curl -fsS "$web/config.js" -o "$D/config.check"
+ grep -A 3 '^config.whiteboard = {' "$D/config.check" | grep -q 'enabled: true'
+ curl --retry 5 --retry-all-errors -fsS "$web/socket.io/?EIO=4&transport=polling" -o "$D/board.check"
+ grep -q '"sid"' "$D/board.check"
+fi
 dc ps
 echo "Stage ready. Check services before switching Nginx."

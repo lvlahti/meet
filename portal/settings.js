@@ -146,10 +146,10 @@ fields(`
 localRecording.disable|غیرفعال کردن ضبط محلی|Disable local recording
 localRecording.notifyAllParticipants|اعلان ضبط محلی به همه|Notify everyone of local recording
 localRecording.disableSelfRecording|غیرفعال کردن ضبط شخصی|Disable self recording
-recordingService.enabled|ضبط روی سرور (Jibri)|Server recording (Jibri)
+recordingService.enabled|ضبط روی سرور|Server recording
 recordingService.sharingEnabled|اشتراک ضبط سرور|Share server recordings
-liveStreaming.enabled|پخش زنده (Jibri)|Live streaming (Jibri)
-transcription.enabled|زیرنویس خودکار (Jigasi)|Transcription (Jigasi)
+liveStreaming.enabled|پخش زنده|Live streaming
+transcription.enabled|زیرنویس خودکار|Transcription
 transcription.translationEnabled|ترجمه زیرنویس|Caption translation
 transcription.useAppLanguage|زبان برنامه برای زیرنویس|Use app language for captions
 whiteboard.enabled|تخته سفید مشترک|Shared whiteboard
@@ -163,6 +163,76 @@ const toolbar='camera chat closedcaptions desktop download embedmeeting etherpad
 const toolbarFA='دوربین|چت|زیرنویس|اشتراک صفحه|دانلود|جاسازی جلسه|سند مشترک|بازخورد|تمام صفحه|خروج|راهنما|برجسته‌سازی|دعوت|Salesforce|پخش زنده|میکروفون|کاهش نویز|افراد|پروفایل|بالا بردن دست|ضبط|امنیت|پس‌زمینه|تنظیمات|اشتراک صدا|ویدیوی مشترک|میان‌برها|آمار|نمای شبکه‌ای|تعویض دوربین|کیفیت تصویر|تخته سفید'.split('|')
 section('دکمه‌های نوار ابزار','Toolbar buttons')
 toolbar.forEach((key,i)=>key!=='hangup'&&group.items.push({key:'button.'+key,fa:toolbarFA[i],en:key.replaceAll('-',' '),type:'bool'}))
+section('کیفیت اتصال و بازیابی','Connection and recovery')
+fields(`
+enableIceRestart|برقراری مجدد اتصال پس از قطعی|Restart ICE after disconnection
+enableIceRestartOnNetworkChange|اتصال مجدد هنگام تغییر شبکه|Restart ICE on network change
+enableForcedReload|بارگذاری دوباره پس از خطای اتصال|Allow forced reload
+enableTcc|کنترل ازدحام شبکه|Transport congestion control
+enableRemb|برآورد پهنای باند گیرنده|Receiver bandwidth estimation
+disableRtx|غیرفعال کردن ارسال دوباره بسته‌های گم‌شده|Disable packet retransmission
+useTurnUdp|استفاده از UDP برای رله در صورت پشتیبانی|Use TURN over UDP when available
+p2p.backToP2PDelay|تأخیر بازگشت به ارتباط مستقیم (ثانیه)|Delay before resuming direct connection (seconds)|0:300
+p2p.screenshareCodec|کدک اشتراک صفحه در تماس دونفره|Direct call presentation codec|VP8,VP9,H264,AV1
+p2p.mobileScreenshareCodec|کدک اشتراک موبایل در تماس دونفره|Mobile direct presentation codec|VP8,VP9,H264,AV1
+videoQuality.screenshareCodec|کدک اشتراک صفحه گروهی|Group presentation codec|VP8,VP9,H264,AV1
+videoQuality.mobileScreenshareCodec|کدک اشتراک موبایل در گروه|Mobile group presentation codec|VP8,VP9,H264,AV1
+connectionIndicators.autoHideTimeout|زمان مخفی شدن نشان اتصال (میلی‌ثانیه)|Hide indicators after (ms)|0:120000
+connectionIndicators.inactiveDisabled|پنهان کردن نشان اتصال غیرفعال|Hide inactive indicators
+disableShowMoreStats|پنهان کردن جزئیات بیشتر آمار|Hide additional statistics
+`)
+section('اعلان‌ها و حریم خصوصی','Notifications and privacy')
+fields(`
+notificationTimeouts.short|مدت اعلان کوتاه (میلی‌ثانیه)|Short notification (ms)|500:120000
+notificationTimeouts.medium|مدت اعلان متوسط (میلی‌ثانیه)|Medium notification (ms)|500:120000
+notificationTimeouts.long|مدت اعلان بلند (میلی‌ثانیه)|Long notification (ms)|500:300000
+notificationTimeouts.extraLong|مدت اعلان طولانی (میلی‌ثانیه)|Extended notification (ms)|500:600000
+timeTimer.suppressForSeconds|تأخیر نمایش زمان‌سنج (ثانیه)|Timer display delay (seconds)|0:3600
+disableThirdPartyRequests|محدود کردن درخواست به سرویس‌های ثالث|Limit third-party requests
+disableInitialGUM|جلوگیری از درخواست اولیهٔ دوربین و میکروفون|Skip initial camera and microphone request
+audioLevelsInterval|فاصله نمایش میزان صدا (میلی‌ثانیه)|Audio level interval (ms)|50:5000
+transcription.autoTranscribeOnRecord|شروع رونویسی هنگام ضبط|Transcribe when recording starts
+transcription.autoCaptionOnTranscribe|نمایش زیرنویس هنگام رونویسی|Show captions during transcription
+transcription.preferredLanguage|زبان ترجیحی رونویسی|Preferred transcription language|fa-IR,en-US,en-GB,ar-SA,tr-TR,de-DE,fr-FR,es-ES
+disable1On1Mode|استفاده از نمای گروهی در تماس دونفره|Use group layout in two-person calls
+pip.enableBrowserPiP|تصویر در تصویر مرورگر|Browser picture-in-picture
+pip.showOnPrejoin|تصویر در تصویر پیش از ورود|Show picture-in-picture before joining
+`)
+const sections=[
+ ['ورود و امنیت','Access'],
+ ['کاربران و نقش‌ها','People'],
+ ['صدا و تصویر','Audio and video'],
+ ['اشتراک و همکاری','Sharing'],
+ ['گفت‌وگو','Interaction'],
+ ['ضبط و زیرنویس','Recording'],
+ ['نمایش و ابزارها','Appearance'],
+ ['اتصال','Connection']
+]
+const buckets=sections.map(()=>new Map())
+for(const [i,g] of groups.entries())for(const item of g.items){
+ const k=item.key
+ let n=[0,2,2,3,4,1,6,5,6,7,6][i]
+ let [fa,en]=[g.fa,g.en]
+ if(i===7){fa='ضبط و پخش زنده';en='Recording and streaming'}
+ if(/^(whiteboard|fileSharing|openSharedDocument)/.test(k)){n=3;fa='تخته، فایل و سند مشترک';en='Whiteboard, files and documents'}
+ if(/^transcription/.test(k)){n=5;fa='زیرنویس و ترجمه';en='Captions and translation'}
+ if(/^(e2ee|disableThirdPartyRequests|disableInitialGUM)/.test(k)){n=0;fa='حریم خصوصی';en='Privacy'}
+ if(/^connectionIndicators|^p2p\./.test(k)){n=7;fa='اتصال و تماس دونفره';en='Connection and direct calls'}
+ if(/^videoQuality\..*creenshareCodec/.test(k)){n=3;fa='کیفیت ارائه';en='Presentation quality'}
+ if(/^audioLevelsInterval|^startWith|^startSilent|^startLowBandwidthMode/.test(k)){n=2;fa='صدا و تصویر هنگام ورود';en='Initial media'}
+ if(/^notificationTimeouts|^disableJoinLeaveSounds|^disableIncomingMessageSound/.test(k)){n=6;fa='اعلان‌ها';en='Notifications'}
+ if(i===10&&n===6&&fa===g.fa){fa='نمایش جلسه';en='Meeting display'}
+ if(i===8){
+  const name=k.slice(7)
+  n=['security','invite','embedmeeting'].includes(name)?0:['participants-pane','profile'].includes(name)?1:['microphone','camera','videoquality','toggle-camera','noisesuppression','select-background'].includes(name)?2:['desktop','whiteboard','sharedvideo','shareaudio','etherpad'].includes(name)?3:['raisehand','chat'].includes(name)?4:['recording','livestreaming','closedcaptions'].includes(name)?5:6
+  fa='دکمه‌های نوار ابزار';en='Toolbar buttons'
+ }
+ const map=buckets[n]
+ if(!map.has(en))map.set(en,{fa,en,items:[],section:n})
+ map.get(en).items.push(item)
+}
+const organized=buckets.flatMap(map=>[...map.values()])
+const initial={prejoin:true,startWithAudioMuted:true,startWithVideoMuted:true}
 const fieldsByName=new Map(groups.flatMap(g=>g.items.map(f=>[f.key,f])))
 function normalize(source){
  const config={}
@@ -182,5 +252,5 @@ function normalize(source){
  if(min>max)throw Error('desktopSharingFrameRate.min')
  return config
 }
-globalThis.MeetSettings={groups,normalize,toolbar}
+globalThis.MeetSettings={groups:organized,sections,initial,normalize,toolbar}
 })()

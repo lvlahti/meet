@@ -22,3 +22,18 @@ assert.equal(result.config.prejoinConfig.hideDisplayName,true)
 assert.equal(result.config.prejoinConfig.enabled,true)
 assert.ok(!readFileSync('portal.html','utf8').includes('JitsiMeetExternalAPI'))
 console.log('Native handoff tests passed')
+import './settings.js'
+const seen=new Set()
+for (const group of MeetSettings.groups) {
+ assert.ok(MeetSettings.sections[group.section])
+ for (const {key,type} of group.items) {
+  assert.ok(!seen.has(key),key)
+  seen.add(key)
+  const value=type==='bool'?true:type.includes(':')?Number(type.split(':')[0]):key==='resolution'?180:type.split(',')[0]
+  const cfg=open({jwt:'mock',expires:Date.now()+60000,config:{[key]:value}}).config
+  const [base,child]=(key==='prejoin'?'prejoinConfig.enabled':key).split('.')
+  if(base==='button')assert.ok(cfg.toolbarButtons.includes(child),key)
+  else assert.equal(child?cfg[base][child]:cfg[base],value,key)
+ }
+}
+console.log(seen.size,'unique preferences mapped')

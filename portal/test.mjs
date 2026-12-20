@@ -29,6 +29,13 @@ try{
  const prior=cookie;cookie=''
  await post('join',{id:room.id,manager:true},401)
  cookie=prior
+ const prefs=await post('list',{preferences:true})
+ const changed=await post('save',{preferences:true,version:prefs.version,guest:true,config:{disableChat:true,'tileView.numberOfVisibleTiles':9}})
+ await post('save',{preferences:true,version:prefs.version,config:{}},409)
+ const effective=(await post('join',{id:room.id,manager:true})).config
+ assert.equal(effective.disableChat,true)
+ assert.equal(effective['tileView.numberOfVisibleTiles'],16)
+ assert.equal((await post('list'))[0].config.disableChat,undefined)
  const auth={name:'test',password,id:room.id,roomPass:password}
  await post('join',{...auth,password:'bad'},403)
  await post('join',{...auth,roomPass:''},403)
@@ -46,6 +53,7 @@ try{
   assert.equal(token.room,room.id)
   assert.equal(token.context.user.affiliation,role)
  }
+ assert.deepEqual(await post('list',{preferences:true}),changed)
  const modified=(await post('list'))[0]
  assert.equal(modified.config['tileView.numberOfVisibleTiles'],16)
  assert.ok((await post('list',{id:room.id,history:true})).length>0)

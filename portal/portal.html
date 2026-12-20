@@ -88,6 +88,20 @@ aside button.selected{color:var(--accent);background:var(--bg)}
 .strip{position:sticky;top:0;z-index:2}
 @media(max-width:580px){.strip{position:static}}
 .admin #err{z-index:5}
+
+.strip [role=tablist]{display:flex;flex-wrap:wrap;gap:4px}
+.strip .tab{font-size:14px;padding:8px}
+.tools{display:flex;align-items:center;gap:12px;padding:16px 20px 0}
+.tools #filter{margin:0;flex:1}
+.tools button{font-size:13px}
+#none{padding:16px}
+.sheet .pref small{font:12px/1.8 Vazirmatn,sans-serif;text-align:start}
+.pref{grid-template-columns:minmax(0,1fr) 180px}
+#accounts,#accessFields{margin-bottom:20px}
+#accessFields p{margin-top:8px}
+.box>.sheet{padding-top:16px}
+#editForm .group:first-child{border-top:0}
+@media(max-width:600px){.tools{padding:12px 12px 0;gap:4px}.tools button{font-size:11px}.strip .tab{font-size:13px}.pref{grid-template-columns:minmax(0,1fr) 124px}}
 </style>
 <header><div><span class=push><strong dir=ltr><svg viewBox="0 0 28 28" fill="currentColor" aria-hidden="true"><rect x="1" y="6" width="17" height="16" rx="5"/><path d="M20 11L27 7V21L20 17Z"/></svg>Meet</strong></span><button id=theme></button><button id=lang></button><button hidden id=logout></button></div></header>
 <div role=alert id=err></div><main id=app></main>
@@ -174,8 +188,8 @@ function login(){document.body.classList.remove('admin');$('logout').hidden=true
 })}
 $('logout').onclick=async()=>{await api('logout');login()}
 async function list(){
- const data=await api('list');if(!data)return;rooms=data;$('logout').hidden=false
- page(dashboard)
+ const data=await api('list');if(!data)return;rooms=data;policy=await api('list',{preferences:true});if(!policy)return;$('logout').hidden=false
+ page(dashboard);inspectServices()
 }
 const link=i=>location.origin+'/class/'+(rooms[i].slug||rooms[i].id)
 const check=(key,label,checked=false)=>'<label><input type="checkbox" id="'+key+'" '+(checked?'checked':'')+'> '+label+'</label>'
@@ -209,6 +223,7 @@ function member(user={role:'participant'}){
  $('members').append(row)
 }
 Object.assign(paths,{
+ tune:'M3 6h5m4 0h9M3 18h10m4 0h4M8 3h4v6H8zM13 15h4v6h-4z',
  rooms:'M3 5h2m4 0h12M3 12h2m4 0h12M3 19h2m4 0h12',
  people:'M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M8.5 3a4 4 0 1 0 0 8 4 4 0 1 0 0-8M16 4a4 4 0 0 1 0 7m1 3a5 5 0 0 1 5 5v2',
  overview:'M3 3h18v18H3zM7 16v-4m5 4V7m5 9v-6',
@@ -218,14 +233,15 @@ Object.assign(paths,{
 })
 const formatNum=n=>n.toLocaleString(en?'en-US':'fa-IR')
 const dateLabel=d=>d?new Date(d).toLocaleString(en?'en-GB':'fa-IR',{dateStyle:'medium',timeStyle:'short'}):'—'
-const labels=()=>[t('وضعیت','Overview'),t('فهرست کلاس‌ها','Classes'),t('کاربران','Users')]
+const labels=()=>[t('وضعیت','Overview'),t('فهرست کلاس‌ها','Classes'),t('کاربران','Users'),t('پیش‌فرض کلاس‌ها','Class defaults')]
 function shell(active,title){
  document.body.classList.add('admin')
- app.innerHTML='<aside>'+['overview','rooms','people'].map((p,i)=>'<button type=button class="'+(i===active?'selected':'')+'" onclick="navigate('+i+')">'+icon(p)+labels()[i]+'</button>').join('')+'</aside><section id=workspace><div class=crumb>'+t('مدیریت','Admin')+' &nbsp; / &nbsp; '+title+'</div><div id=content></div></section>'
+ app.innerHTML='<aside>'+['overview','rooms','people','tune'].map((p,i)=>'<button type=button class="'+(i===active?'selected':'')+'" onclick="navigate('+i+')">'+icon(p)+labels()[i]+'</button>').join('')+'</aside><section id=workspace><div class=crumb>'+t('مدیریت','Admin')+' &nbsp; / &nbsp; '+title+'</div><div id=content></div></section>'
 }
 function navigate(i){
  if($('editForm')?.dataset.dirty&&!confirm(t('تغییرات ذخیره نشده کنار گذاشته شود؟','Discard unsaved changes?')))return
  if(i===1)return list()
+ if(i===3)return preferences()
  page(()=>{
  shell(i,labels()[i])
  const users=rooms.flatMap((r,index)=>r.users.map(u=>({...u,index})))
@@ -236,34 +252,146 @@ function navigate(i){
  })
 }
 function roleName(k){return ({host:t('میزبان','Host'),presenter:t('ارائه‌دهنده','Presenter'),participant:t('شرکت‌کننده','Participant')})[k]}
-function settingsMarkup(config){
+let serviceConfig={}
+function serviceKey(key){
+ const root=key.split('.')[0]
+ if(['transcription','recordingService','liveStreaming','whiteboard','fileSharing'].includes(root))return root
+ return {'button.recording':null,'button.livestreaming':'liveStreaming','button.whiteboard':'whiteboard','button.closedcaptions':'transcription','button.etherpad':'etherpad_base',openSharedDocumentOnJoin:'etherpad_base'}[key]
+}
+function serviceText(key){
+ const value=serviceConfig[serviceKey(key)]
+ return value===true?t('در تنظیمات سرور فعال است','Enabled in server configuration'):value===false?t('در تنظیمات سرور غیرفعال است','Disabled in server configuration'):t('راه‌اندازی سرویس تأیید نشده','Service setup not verified')
+}
+async function inspectServices(){
+ if(location.protocol==='file:')return
+ try{
+ const response=await fetch('/config.js',{cache:'no-store',credentials:'omit'})
+ if(!response.ok)return
+ const raw=await response.text()
+ const text=raw.replace(/^\s*\/\/.*$/gm,'')
+ const flags={}
+ for(const name of ['transcription','recordingService','liveStreaming','whiteboard','fileSharing']){
+ const prefix='^\\s*config\\.'+name+'\\s*'
+ const m=text.match(new RegExp(prefix+'=\\s*\\{[^}]*?\\benabled\\s*:\\s*(true|false)','m'))
+ if(m)flags[name]=m[1]==='true'
+ for(const item of text.matchAll(new RegExp(prefix+'\\.enabled\\s*=\\s*(true|false)','gm')))flags[name]=item[1]==='true'
+ }
+ if(/^\s*config\.etherpad_base\s*=\s*['"]https?:/m.test(text))flags.etherpad_base=true
+ serviceConfig=flags
+ for(const el of document.querySelectorAll('[data-service]'))el.textContent=serviceText(el.dataset.service)
+ }catch{}
+}
+let policy={config:MeetSettings.initial,guest:false}
+const sectionOrder=[1,0,2,3,4,5,6,7]
+function tabs(global){
+ const names=sectionOrder.map(i=>t(...MeetSettings.sections[i]))
+ if(!global)names.unshift(t('مشخصات','Details'))
+ return '<div role=tablist>'+names.map((name,i)=>'<button type=button class=tab role=tab data-tab="'+i+'" onclick="tab('+i+')">'+name+'</button>').join('')+'</div>'
+}
+function settingsMarkup(config,global=false){
  const opt=(value,label)=>'<option value="'+esc(value)+'">'+esc(label)+'</option>'
  const words={include:t('مجاز','Include'),exclude:t('غیرمجاز','Exclude'),user:t('جلو','Front'),environment:t('پشت','Rear'),browser:t('تب مرورگر','Browser tab'),monitor:t('نمایشگر','Monitor'),window:t('پنجره','Window')}
- return '<p>'+t('گزینه‌های خالی از تنظیمات سرور پیروی می‌کنند. این تنظیمات روی ورود بعدی اعمال می‌شوند. محدودیت‌های رابط جایگزین مجوز سرور نیستند.','Unset values inherit server defaults. Changes apply on next join. UI preferences do not enforce permissions.')+'</p><input type=search id=filter placeholder="'+t('جست‌وجوی تنظیمات یا نام فنی…','Search settings or keys…')+'">'+MeetSettings.groups.map((g,i)=>'<details class=group '+(i===0?'open':'')+'><summary>'+t(g.fa,g.en)+'</summary>'+
- (i===7?'<p>'+t('ضبط سرور، پخش زنده، زیرنویس، تخته و فایل به سرویس‌های جدا نیاز دارند. تغییر گزینه، سرویس را نصب نمی‌کند.','Recording, streaming, captions, whiteboard and files require separate services. These switches do not install them.')+'</p>':'')+
- g.items.map(({key,fa,en:english,type})=>{
- const v=config[key]??''
+ const inherited=k=>global?undefined:policy.config[k]
+ function field({key,fa,en:english,type},g){
+ const value=config[key]??''
+ const def=inherited(key)
+ const base=def===undefined?t('پیش‌فرض','Default'):t('پیش‌فرض · ','Default · ')+(typeof def==='boolean'?(def?t('بله','Yes'):t('خیر','No')):def)
  let control
  if(type.includes(':')){
  const [min,max]=type.split(':')
- control='<input type=number min="'+min+'" max="'+max+'" value="'+esc(v)+'" placeholder="'+min+' – '+max+'">'
+ control='<input type=number min="'+min+'" max="'+max+'" value="'+esc(value)+'" placeholder="'+(def??(min+' – '+max))+'">'
  }else{
  const choices=type==='bool'?[['true',t('بله','Yes')],['false',t('خیر','No')]]:type.split(',').map(x=>[x,words[x]||x])
- control='<select>'+opt('',t('پیش‌فرض','Default'))+choices.map(([x,label])=>opt(x,label).replace('<option ',String(v)===x?'<option selected ':'<option ')).join('')+'</select>'
+ control='<select>'+opt('',base)+choices.map(([x,label])=>opt(x,label).replace('<option ',String(value)===x?'<option selected ':'<option ')).join('')+'</select>'
  }
- return '<label class=pref data-key="'+key+'" data-search="'+esc([fa,english,key,g.fa,g.en].join(' ').toLowerCase())+'"><span>'+t(fa,english)+'<small dir=ltr>'+key+'</small></span>'+control+'</label>'
- }).join('')+'</details>').join('')+'<p hidden id=none>'+t('گزینه‌ای پیدا نشد','No results')+'</p>'
+ const service=serviceKey(key)
+ return '<label class=pref data-key="'+key+'" data-search="'+esc([fa,english,key,g.fa,g.en,...MeetSettings.sections[g.section]].join(' ').toLowerCase())+'"><span>'+t(fa,english)+(service?'<small data-service="'+key+'">'+serviceText(key)+'</small>':'')+'</span>'+control+'</label>'
+ }
+ return sectionOrder.map(n=>'<div class=sheet hidden data-section="'+n+'">'+MeetSettings.groups.filter(g=>g.section===n).map((g,i)=>'<details class=group '+(!i&&n!==1?'open':'')+'><summary>'+t(g.fa,g.en)+'</summary>'+g.items.map(item=>field(item,g)).join('')+'</details>').join('')+'</div>').join('')
+}
+function addSettings(global=false){
+ const form=$('editForm')
+ const first=form.querySelector('.sheet[data-section="0"]')
+ if(global)first.insertAdjacentHTML('afterbegin',check('guest',t('اجازهٔ ورود مهمان در کلاس‌های جدید','Allow guests in new classes'),policy.guest))
+ else{
+  first.prepend($('accessFields'))
+  form.querySelector('.sheet[data-section="1"]').prepend($('accounts'))
+ }
+ const bar=form.querySelector('.bar')
+ bar.insertAdjacentHTML('afterend','<div class=tools><input type=search id=filter placeholder="'+t('جست‌وجو در تنظیمات…','Search settings…')+'"><button type=button id=resetPrefs>'+t('بازنشانی تنظیمات','Reset settings')+'</button></div><p id=none hidden>'+t('گزینه‌ای پیدا نشد','No matching options')+'</p>')
+ $('resetPrefs').onclick=()=>{
+ if(!confirm(t('انتخاب‌های تنظیمات جلسه بازنشانی شوند؟ حساب‌ها، رمز و اجازهٔ مهمان تغییر نمی‌کنند.','Reset meeting options? Accounts, password and guest access stay unchanged.')))return
+ for(const l of form.querySelectorAll('.pref'))l.lastElementChild.value=global?(MeetSettings.initial[l.dataset.key]??''):''
+ form.dataset.dirty=1
+ }
+ $('filter').oninput=filterSettings
 }
 function filterSettings(){
  const q=$('filter').value.trim().toLowerCase()
  let found=false
- for(const d of app.querySelectorAll('.group')){
+ const selected=Number(app.querySelector('.tab[aria-selected=true]')?.dataset.tab||0)
+ for(const [i,sheet] of [...app.querySelectorAll('.sheet')].entries()){
+ let matches=false
+ for(const d of sheet.querySelectorAll('.group')){
  for(const l of d.querySelectorAll('.pref'))l.hidden=!l.dataset.search.includes(q)
  d.hidden=!d.querySelector('.pref:not([hidden])')
- if(!d.hidden)found=true
+ if(!d.hidden)matches=true
  if(q)d.open=!d.hidden
  }
- $('none').hidden=found
+ const native=sheet.querySelector('#accounts,#accessFields,#guest')
+ if(native){
+ const block=native.id==='guest'?native.closest('label'):native
+ const show=!q||block.textContent.toLowerCase().includes(q)
+ block.hidden=!show
+ if(show)matches=true
+ }
+ sheet.hidden=q?!matches:i!==selected
+ if(matches)found=true
+ }
+ $('none').hidden=found||!q
+}
+function tab(n){
+ app.querySelectorAll('.tab').forEach((el,i)=>el.setAttribute('aria-selected',i===n))
+ if($('filter')){$('filter').value='';filterSettings()}
+}
+function reveal(input){
+ tab([...app.querySelectorAll('.sheet')].indexOf(input.closest('.sheet')))
+ const d=input.closest('details')
+ if(d)d.open=true
+ input.focus()
+}
+function invalidSetting(ex){
+ const l=[...app.querySelectorAll('.pref')].find(x=>x.dataset.key===ex.message)
+ if(l)reveal(l.lastElementChild)
+ err.textContent=t('مقدار یا بازه را بررسی کنید','Check the value or range')
+}
+function preferences(){
+ page(()=>{
+ const n=$('editForm')?.classList.contains('policy')?Number(app.querySelector('.tab[aria-selected=true]')?.dataset.tab??1):1
+ const dirty=document.querySelector('form.policy')?.dataset.dirty||''
+ shell(3,labels()[3])
+ $('content').innerHTML='<form id=editForm class=policy novalidate><div class=strip>'+tabs(true)+'<button type=submit>'+t('ذخیره پیش‌فرض‌ها','Save defaults')+'</button></div><div class=box><div class=bar>'+t('هر کلاس از این مقادیر پیروی می‌کند مگر اینکه مقدار دیگری برایش انتخاب کنید. تغییرات هنگام ورود بعدی اعمال می‌شوند.','Classes inherit these settings unless overridden. Changes apply on next join.')+'</div>'+settingsMarkup(policy.config,true)+'</div><div id=note role=status></div></form>'
+ addSettings(true)
+ tab(Math.min(n,sectionOrder.length-1))
+ const form=$('editForm')
+ form.dataset.dirty=dirty
+ form.oninput=e=>{if(e.target!==$('filter'))form.dataset.dirty=1}
+ form.onsubmit=async e=>{
+ e.preventDefault()
+ const bad=form.querySelector('input:invalid')
+ if(bad){reveal(bad);bad.reportValidity();return}
+ let config
+ try{config=values()}catch(ex){invalidSetting(ex);return}
+ const result=await api('save',{preferences:true,version:policy.version,config,guest:$('guest').checked})
+ if(!result)return
+ policy=result
+ form.dataset.dirty=''
+ err.textContent=''
+ const note=$('note')
+ note.textContent=t('پیش‌فرض‌ها ذخیره شد','Defaults saved')
+ setTimeout(()=>note.textContent='',2400)
+ }
+ })
 }
 function values(){
  const config={}
@@ -273,25 +401,21 @@ function values(){
  }
  return MeetSettings.normalize(config)
 }
-function tab(n){
- app.querySelectorAll('.tab').forEach((el,i)=>el.setAttribute('aria-selected',i===n))
- app.querySelectorAll('.sheet').forEach((el,i)=>el.hidden=i!==n)
-}
 async function historyFor(r){
  const target=$('visits')
  const data=await api('list',{history:true,id:r.id})
  if(!data||!target.isConnected)return
  target.innerHTML=data.map(d=>'<div class=stat><span>'+(d.guest?t('مهمان','Guest'):roleName(d.role))+'</span><small>'+dateLabel(d.at)+'</small></div>').join('')||'<p>'+t('هنوز مجوزی صادر نشده','No tickets issued yet')+'</p>'
 }
-function editor(r={active:true,users:[],config:{prejoin:true,startWithAudioMuted:true,startWithVideoMuted:true}},start=0){
+function editor(r={active:true,users:[],guest:policy.guest,config:{}},start=0){
  page(()=>{
  const count=$('members')?.children.length??r.users.length
- const activeTab=Number(app.querySelector('.tab[aria-selected=true]')?.dataset.tab??start)
+ const activeTab=$('members')?Number(app.querySelector('.tab[aria-selected=true]')?.dataset.tab??start):start
  const dirty=$('editForm')?.dataset.dirty||''
  const name=esc(r.name||t('ساخت کلاس','New class'))
  shell(1,labels()[1]+' &nbsp; / &nbsp; <bdi>'+name+'</bdi>')
  $('content').innerHTML=`<form id=editForm novalidate>
- <div class=strip><div role=tablist>${[t('مشخصات','Details'),t('کاربران','Users'),t('تنظیمات Jitsi','Jitsi settings')].map((x,i)=>'<button type=button class=tab role=tab data-tab="'+i+'" onclick="tab('+i+')">'+x+'</button>').join('')}</div>
+ <div class=strip>${tabs(false)}
  <div class=row><button type=submit>${t('ذخیره','Save')}</button><button type=submit id=startNow>${icon('video')} ${t('ذخیره و ورود','Save and join')}</button>
  ${r.id?'<button type=button id=removeRoom class=danger>'+icon('trash')+' '+t('حذف','Delete')+'</button>':''}</div></div>
  <div class=split><div class=box><div class=bar><b>${name}</b>${r.id?'<button type=button id=copyRoom>'+icon('link')+' '+t('کپی لینک','Copy link')+'</button>':''}</div>
@@ -299,17 +423,20 @@ function editor(r={active:true,users:[],config:{prejoin:true,startWithAudioMuted
  <label>${t('عنوان کلاس','Class title')}<input required maxlength=100 id=title value="${esc(r.name)}"></label>
  <label>${t('وضعیت کلاس','Status')}<select id=statusField><option value=on>${t('فعال','Active')}</option><option value=off ${r.active===false?'selected':''}>${t('غیرفعال','Inactive')}</option></select></label>
  <label>${t('پیوند دلخواه','Custom link')}<input dir=ltr id=slug maxlength=40 value="${esc(r.slug)}" placeholder="design-01"><small dir=ltr id=sampleLink></small></label>
+ </div><p>${t('رمز و ورود مهمان در «ورود و امنیت» تنظیم می‌شوند. گزینه‌های پیش‌فرض از تنظیمات کل کلاس‌ها پیروی می‌کنند.','Set passwords and guest access in Access. Default values inherit your class defaults.')}</p></div>
+ <div id=accessFields><div class=properties>
  <label>${t('رمز کلاس','Room password')}${pass('rp')}${r.password?'<small>'+t('خالی بماند تا رمز حفظ شود','Leave blank to keep')+'</small>':''}</label>
  ${check('guest',t('اجازه ورود مهمان بدون حساب','Allow guests without accounts'),r.guest)}
  ${r.password?check('clear',t('حذف رمز قبلی','Clear old password')):''}</div>
  <p>${t('مدیر همیشه می‌تواند با نقش میزبان وارد کلاس فعال شود. برای ورود دیگران، مهمان را مجاز کنید یا در تب کاربران حساب بسازید.','Admins can host enabled classes. Allow guests or create accounts in Users.')}</p></div>
- <div class=sheet hidden><p>${t('برای حساب جدید یا تغییر نام، رمز حداقل ۱۰ نویسه لازم است. برای حفظ رمز، فیلد را خالی بگذارید. در تماس، ارائه‌دهنده فعلاً مجوز عضو عادی دارد.','New or renamed accounts need a 10-character password. Leave blank to keep an existing password. Presenters currently join as members.')}</p><div id=members></div><button type=button onclick="member();this.form.dataset.dirty=1">＋ ${t('افزودن کاربر','Add user')}</button></div>
- <div class=sheet hidden>${settingsMarkup(r.config)}</div></div>
+ <div id=accounts><p>${t('برای حساب جدید یا تغییر نام، رمز حداقل ۱۰ نویسه لازم است. برای حفظ رمز، فیلد را خالی بگذارید. در تماس، ارائه‌دهنده فعلاً مجوز عضو عادی دارد.','New or renamed accounts need a 10-character password. Leave blank to keep an existing password. Presenters currently join as members.')}</p><div id=members></div><button type=button onclick="member();this.form.dataset.dirty=1">＋ ${t('افزودن کاربر','Add user')}</button></div>
+ ${settingsMarkup(r.config)}</div>
  <section class=box><div class=bar><b>${icon('clock')} ${t('تاریخچه کلاس','Class history')}</b></div>
  ${[[t('ایجاد','Created'),dateLabel(r.created)],[t('آخرین ویرایش','Updated'),dateLabel(r.updated)],[t('حساب‌ها','Accounts'),formatNum(r.users.length)]].map(([k,v])=>'<div class=stat><span>'+k+'</span><small>'+v+'</small></div>').join('')}
  ${r.id?'<details><summary>'+t('مجوزهای ورود اخیر','Recent access tickets')+'</summary><div id=visits></div></details>':''}
  </section></div><div id=note role=status></div></form>`
  for(let i=0;i<count;i++)member(r.users[i])
+ addSettings()
  tab(activeTab)
  const form=$('editForm')
  form.dataset.dirty=dirty
@@ -343,7 +470,7 @@ function editor(r={active:true,users:[],config:{prejoin:true,startWithAudioMuted
  if(new Set(users.map(u=>u.name)).size!==users.length||users.some(u=>!u.name||(!u.password&&!r.users.some(old=>old.name===u.name)))){
  tab(1);err.textContent=t('نام کاربری تکراری یا خالی است یا رمز حساب جدید وارد نشده','Check usernames and passwords');return}
  let config
- try{config=values()}catch(ex){tab(2);err.textContent=t('مقدار نامعتبر برای ','Invalid value for ')+ex.message;return}
+ try{config=values()}catch(ex){invalidSetting(ex);return}
  if(form.dataset.saving)return
  form.dataset.saving='1'
  try{

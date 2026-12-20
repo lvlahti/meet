@@ -27,6 +27,17 @@ const read=id=>JSON.parse(db.prepare('SELECT data FROM rooms WHERE id=?').get(id
 const clean=r=>({...r,password:!!r.password,users:r.users.map(({name,role})=>({name,role}))})
 db.exec("CREATE UNIQUE INDEX IF NOT EXISTS room_slug ON rooms(json_extract(data,'$.slug')) WHERE json_extract(data,'$.slug') != ''")
 db.exec('CREATE TABLE IF NOT EXISTS visits(room TEXT,at INTEGER,role TEXT,guest INTEGER); CREATE INDEX IF NOT EXISTS room_visits ON visits(room,at)')
+db.exec('CREATE TABLE IF NOT EXISTS preferences(id INTEGER PRIMARY KEY, data TEXT NOT NULL)')
+const defaults=()=>JSON.parse(db.prepare('SELECT data FROM preferences WHERE id=1').get()?.data||'null')||{config:MeetSettings.initial,guest:false,version:'initial'}
+function mergeSettings(base,override){
+ const merged={...base,...override}
+ const low='desktopSharingFrameRate.min',high='desktopSharingFrameRate.max'
+ if(merged[low]>merged[high]){
+  if(low in override)merged[high]=merged[low]
+  else merged[low]=merged[high]
+ }
+ return MeetSettings.normalize(merged)
+}
 const settings=readFileSync('settings.js')
 const enc=x=>Buffer.from(JSON.stringify(x)).toString('base64url')
 function ticket(r,user){
@@ -80,7 +91,7 @@ http.createServer(async(req,res)=>{
  const issue=u=>{
   const video=ticket(r,u)
   if(video)db.prepare('INSERT INTO visits VALUES (?,?,?,?)').run(id,Date.now(),u.role,Number(b.guest===true&&!b.manager))
-  return send({role:u.role,name:r.name,config:r.config,video})
+  return send({role:u.role,name:r.name,config:mergeSettings(defaults().config,r.config),video})
  }
  if(b.manager===true){
   if(!manager)fail(401)
@@ -93,6 +104,13 @@ http.createServer(async(req,res)=>{
  }
  if(!(sessions.get(sid)?.exp>Date.now()))fail(401)
  if(path==='/logout'){sessions.delete(sid);return send({})}
+ if(path==='/list'&&b.preferences===true)return send(defaults())
+ if(path==='/save'&&b.preferences===true){
+  if(b.version!==defaults().version)fail(409)
+  const value={config:MeetSettings.normalize(b.config),guest:b.guest===true,version:random()}
+  db.prepare('INSERT OR REPLACE INTO preferences VALUES(1,?)').run(JSON.stringify(value))
+  return send(value)
+ }
  if(path==='/list'&&b.history){
   if(!r)fail(404)
   return send(db.prepare('SELECT at,role,guest FROM visits WHERE room=? ORDER BY at DESC LIMIT 100').all(id))

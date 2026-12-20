@@ -36,3 +36,9 @@ Deployment references
 From portal, run git pull --ff-only then sudo bash update.sh during a maintenance window. This rebuilds both the Jitsi frontend and the API, checks the class routes and restarts the admin session.
 
 Class overrides are validated on save. Default values inherit the server settings. Toolbar controls are preferences, not authorization. Enabling a control does not provision Jibri, Jigasi, whiteboard or file storage. Access history measures issued tickets, not attendance. Disabling or deleting a room blocks new tickets, not already issued tokens.
+
+## Defaults and class settings
+
+Use Class defaults for site-wide preferences. Unset room values inherit these defaults at ticket issuance. Guest access is copied only when creating a room. Existing explicit values take priority. If a single frame-rate bound conflicts with an inherited bound the explicit value takes priority. Changes are applied at the next authenticated join. UI preferences are not server permission checks.
+
+The admin view shows configuration signals from the public config.js file. These are not live health or end-to-end checks. Use sudo bash update.sh --whiteboard to opt into the shared board backend. This persists across updates, enables the web proxy at /socket.io/ and adds no new host port. This endpoint is not protected by class passwords. Do not enable it on deployments that require that isolation. Use sudo bash update.sh to update without opting in. For an existing board installation, remove .runtime/whiteboard.enabled and rerun the normal update to disable the proxy, then stop the unused whiteboard container. Server recording/streaming, external transcription, collaborative documents and file storage require additional provisioning.
