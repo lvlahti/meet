@@ -1,0 +1,5 @@
+.env
+*.sqlite*
+*.log
+backups/
+.env.tmp

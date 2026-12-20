@@ -1,0 +1,93 @@
+import http from 'node:http'
+import {DatabaseSync} from 'node:sqlite'
+import {randomBytes,scrypt,timingSafeEqual,createHmac} from 'node:crypto'
+import {promisify} from 'node:util'
+import {readFileSync} from 'node:fs'
+const env=process.env, origin=env.ORIGIN||'http://localhost:3100', secure=origin.startsWith('https:')
+const fail=(status=400)=>{throw Object.assign(new Error(),{status})}
+const check=x=>x||fail()
+const random=()=>randomBytes(24).toString('hex')
+const hash=async(p,s=random())=>s+':'+(await promisify(scrypt)(p,s,64)).toString('hex')
+const verify=async(p,h)=>timingSafeEqual(Buffer.from(await hash(p,h.slice(0,48))),Buffer.from(h))
+const db=new DatabaseSync(env.DB||'meet.sqlite')
+db.exec('CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS admin(hash TEXT)')
+let admin=db.prepare('SELECT hash FROM admin').get()?.hash
+if(!admin||process.argv.includes('--reset')){
+ if(!env.ADMIN_PASSWORD||env.ADMIN_PASSWORD.length<12)throw Error('Set ADMIN_PASSWORD (12+ characters)')
+ admin=await hash(env.ADMIN_PASSWORD)
+ db.exec('BEGIN; DELETE FROM admin')
+ db.prepare('INSERT INTO admin VALUES(?)').run(admin)
+ db.exec('COMMIT')
+}
+if(process.argv.includes('--reset'))process.exit()
+const sessions=new Map(), attempts=new Map()
+setInterval(()=>{for(const m of [sessions,attempts])for(const [k,v] of m)if(v.exp<Date.now())m.delete(k)},60000).unref()
+const read=id=>JSON.parse(db.prepare('SELECT data FROM rooms WHERE id=?').get(id)?.data||'null')
+const clean=r=>({...r,password:!!r.password,users:r.users.map(({name,role})=>({name,role}))})
+const flags=['startWithAudioMuted','startWithVideoMuted','requireDisplayName','startLowBandwidthMode','prejoin']
+const enc=x=>Buffer.from(JSON.stringify(x)).toString('base64url')
+function ticket(r,user){
+ const domain=env.JITSI_DOMAIN,secret=env.JWT_APP_SECRET
+ if(!domain||!secret||secret.length<32||!env.JWT_APP_ID)return null
+ const now=Math.floor(Date.now()/1000)
+ const data=enc({alg:'HS256',typ:'JWT'})+'.'+enc({iss:env.JWT_APP_ID,aud:'jitsi',sub:env.JWT_SUB||domain,room:r.id,iat:now,exp:now+3600,context:{user:{name:user.name,moderator:user.role==='host'?'true':'false'}}})
+ return {domain,jwt:data+'.'+createHmac('sha256',secret).update(data).digest('base64url')}
+}
+const demo=readFileSync('index.html'),options=readFileSync('options.js')
+const html=readFileSync('portal.html'),font=readFileSync('Vazirmatn.woff2')
+http.createServer(async(req,res)=>{
+ res.setHeader('Cache-Control','no-store')
+ res.setHeader('X-Frame-Options','DENY')
+ res.setHeader('Referrer-Policy','no-referrer')
+ const send=x=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(x))}
+ try{
+ const path=req.url
+ if(req.method==='GET'){
+ if(path==='/demo'){res.setHeader('Content-Type','text/html; charset=utf-8');return res.end(demo)}
+ if(path==='/options.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');return res.end(options)}
+ if(path==='/Vazirmatn.woff2'){res.setHeader('Content-Type','font/woff2');return res.end(font)}
+ if(!/^\/(admin\/?|class\/[a-f0-9]{48})?$/.test(path))fail(404)
+ res.setHeader('Content-Type','text/html; charset=utf-8');return res.end(html)
+ }
+ if(req.method!=='POST'||req.headers.origin!==origin||req.headers['content-type']!=='application/json')fail(403)
+ let raw='';req.setEncoding('utf8')
+ for await(const part of req){raw+=part;check(raw.length<65536)}
+ const b=JSON.parse(raw),sid=req.headers.cookie?.match(/(?:^|; )meet=([a-f0-9]+)/)?.[1]
+ const id=typeof b.id==='string'?b.id:'',r=read(id)
+ if(path==='/info'&&r)return send({name:r.name,guest:r.guest,password:!!r.password})
+ if(['/login','/join'].includes(path)){
+ const ip=secure?req.headers['x-forwarded-for']?.split(',').at(-1):req.socket.remoteAddress
+ let a=attempts.get(ip)
+ if(!a||a.exp<Date.now())attempts.set(ip,a={n:0,exp:Date.now()+60000})
+ if(++a.n>30)fail(429)
+ if(path==='/login'){
+ if(!await verify(b.password,admin))fail(403)
+ const token=random();sessions.set(token,{exp:Date.now()+8*3600000})
+ res.setHeader('Set-Cookie','meet='+token+'; Path=/; HttpOnly; SameSite=Strict'+(secure?'; Secure':''))
+ return send({})
+ }
+ if(!r)fail(404)
+ const u=b.guest&&r.guest?{name:'Guest · '+b.name,role:'participant'}:r.users.find(x=>x.name===b.name)
+ if(!u||!b.name?.trim()||b.name.length>64||u.password&&!await verify(b.password,u.password)||r.password&&!await verify(b.roomPass,r.password))fail(403)
+ if(read(id)?.version!==r.version)fail(409)
+ return send({role:u.role,config:r.config,video:ticket(r,u)})
+ }
+ if(!(sessions.get(sid)?.exp>Date.now()))fail(401)
+ if(path==='/logout'){sessions.delete(sid);return send({})}
+ if(path==='/list')return send(db.prepare('SELECT data FROM rooms ORDER BY rowid DESC').all().map(x=>clean(JSON.parse(x.data))))
+ if(path!=='/save')fail(404)
+ check(!id||r);check(b.name.trim()&&b.name.length<=100&&Array.isArray(b.users)&&b.users.length<=100)
+ const users=[]
+ for(const u of b.users){
+ const name=u.name.trim(),old=r?.users.find(x=>x.name===name)
+ check(name&&name.length<=64&&!users.some(x=>x.name===name)&&['host','presenter','participant'].includes(u.role))
+ check(u.password?u.password.length>=10:old)
+ users.push({name,role:u.role,password:u.password?await hash(u.password):old.password})
+ }
+ check(users.some(x=>x.role==='host'))
+ const room={id:id||random(),version:random(),name:b.name.trim(),users,guest:b.guest===true,password:b.clear?'':b.password?await hash(b.password):r?.password||'',config:Object.fromEntries(flags.map(k=>[k,!!b.config[k]]))}
+ if(id&&read(id).version!==b.version)fail(409)
+ db.prepare('INSERT OR REPLACE INTO rooms VALUES(?,?)').run(room.id,JSON.stringify(room))
+ send(clean(room))
+ }catch(e){res.statusCode=e.status||400;res.end('{}')}
+}).listen(Number(new URL(origin).port||3100),env.BIND||'127.0.0.1',()=>console.log(origin+'/admin'))

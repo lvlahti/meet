@@ -1,0 +1,313 @@
+<!doctype html><html lang=fa dir=rtl><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Meet • اتاق طراحی</title>
+<style>
+*{box-sizing:border-box}body{--bg:#edf1f6;--card:white;--ink:#19263e;--line:#dfe5ee;--mut:#63728a;--accent:#5650dc;background:var(--bg);color:var(--ink);margin:0;font:14px/1.65 Tahoma,Arial}body.dark{--bg:#101424;--card:#1e2538;--ink:#eff3ff;--line:#343e54;--mut:#afbbd3;--accent:#7771ff}
+header,footer,.row,h3,nav{display:flex;align-items:center;gap:9px}header,footer{background:var(--card);padding:12px 2%;flex-wrap:wrap}header{border-bottom:1px solid var(--line)}strong{font:bold 24px Arial;color:var(--accent);margin-left:16px}small{color:var(--mut)}button,input,select,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:9px;padding:6px 11px;max-width:100%}button,select{cursor:pointer}button:hover{border-color:var(--accent)}.primary,.active{background:var(--accent);color:white;border-color:transparent}.push{margin-right:auto}nav{padding:10px 1.5%;flex-wrap:wrap}main{position:relative;margin:0 1%;height:calc(100dvh - 200px);min-height:520px;background:radial-gradient(var(--line) 1px,transparent 1px) 0 0/16px 16px}
+article{position:absolute;display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 3px 12px #14275609;overflow:hidden;min-width:min(215px,100%);min-height:125px}h3{margin:0;padding:7px 12px;font-size:14px;cursor:move;touch-action:none;user-select:none;border-bottom:1px solid var(--line)}h3:before{content:'⠿';color:var(--mut)}h3 button,.person{border:0;padding:3px 7px}section{overflow:auto;padding:12px;flex:1}.grip{position:absolute;bottom:0;right:0;width:19px;height:19px;cursor:nwse-resize;touch-action:none;background:repeating-linear-gradient(-45deg,transparent 0 3px,var(--mut) 4px 5px);clip-path:polygon(100% 15%,100% 100%,15% 100%)}
+.person{display:flex;align-items:center;width:100%;gap:9px;margin:3px 0}.person:hover,.over{background:var(--bg)}i{font-style:normal;background:#e6e4ff;color:#5348b9;border-radius:50%;display:grid;place-items:center;width:32px;height:32px}.group{padding:6px;border-bottom:1px solid var(--line);min-height:48px}.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;height:100%}.tile{display:grid;place-items:center;background:#273451;color:white;border-radius:10px;padding:10px;min-height:90px}.tile:first-child{background:#234848;box-shadow:inset 0 0 0 2px #39ccaa}.tile i{width:48px;height:48px;font-size:20px}
+.slide{background:#171c40;color:white;border-radius:10px;height:100%;min-height:170px;position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:center;padding:7%;container-type:inline-size}.slide:before{content:'';position:absolute;width:55%;aspect-ratio:1;left:-22%;border-radius:50%;border:4cqw solid #7772ff;box-shadow:0 0 0 3cqw #171c40,0 0 0 6cqw #55dbc2;transform:rotateX(35deg) skewY(-20deg)}.slide b{font-size:6cqw}.slide span{color:#61e6cf;letter-spacing:2px}.bubble{background:var(--bg);border-radius:12px 0 12px 12px;padding:7px 10px;margin:4px 0 10px}input{min-width:0;flex:1}textarea{width:100%;height:98%;resize:none}footer{justify-content:center;margin-top:8px}dialog{background:var(--card);color:inherit;border:1px solid var(--line);border-radius:16px;width:340px}dialog::backdrop{background:#10172977}label{display:block;margin:12px 0}canvas{background:white;width:100%;height:75%;touch-action:none} @media(max-width:850px){main{height:1450px}header,nav,footer{gap:5px}button{padding:5px 8px}}
+</style>
+<style>
+@font-face{font-family:Vazirmatn;src:url(Vazirmatn.woff2) format("woff2");font-weight:100 900}
+body,button,input,textarea,select{font-family:Vazirmatn,Tahoma,sans-serif}
+body.setup>:is(header,main,footer,nav),body:not(.setup)>#wizard,nav[hidden],#cancelEdit[hidden]{display:none}
+#wizard{max-width:510px;margin:6vh auto;padding:0 14px}
+#roomForm{background:var(--card);padding:26px;border:1px solid var(--line);border-radius:20px;box-shadow:0 12px 40px #23375209}
+h1{margin:8px 0 0;font-size:23px}
+#roomForm :is(input:not([type=checkbox]),select){display:block;width:100%;padding:10px;margin-top:5px}
+details{border-top:1px solid var(--line);padding:13px 0}summary{cursor:pointer;font-weight:600}
+input{accent-color:var(--accent)}input[type=checkbox]{vertical-align:middle}
+#advanced{max-height:180px;overflow:auto}#advanced label{display:flex;align-items:center;gap:8px;flex-wrap:wrap;overflow-wrap:anywhere}#advanced input{flex:1 0 110px}
+#roomForm .primary{flex:1;padding:11px}
+header{height:62px;flex-wrap:nowrap;padding:0 2%}#roomTitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}header button{white-space:nowrap;border:0}
+nav{position:absolute;z-index:999999;left:2%;top:55px;background:var(--card);border:1px solid var(--line);border-radius:14px;width:224px;padding:10px;box-shadow:0 14px 40px #17224221;display:grid;gap:3px;max-height:80vh;overflow:auto}
+nav button{border:0;text-align:right;margin:0!important}
+main{margin-top:8px;background:none;height:calc(100dvh - 143px)}
+footer{background:transparent;margin:0}h3 button,h3:before{opacity:.25}article:hover h3 *{opacity:1}
+@media(max-width:850px){main{height:1450px}strong{margin:0;font-size:18px}header small{display:none}}
+</style>
+<style>
+body.dark{--bg:#080808;--card:#1b1b1b;--ink:#f1f3f4;--line:#383838;--mut:#bdc1c6;--accent:#a8c7fa;--on:#062e6f;color-scheme:dark}
+body:not(.dark){--accent:#185abc;--on:white}
+.primary,.active{color:var(--on)}
+header{height:60px;padding:0 16px;gap:16px}strong{color:var(--ink);font:600 22px system-ui;letter-spacing:0;margin:0}
+header b{font-size:15px;font-weight:500;border-inline-start:1px solid var(--line);padding-inline-start:16px}
+header button,header select{border:0;background:var(--card);padding:6px 8px}
+#picker{display:flex;align-items:center;gap:4px;color:var(--mut)}
+#picker svg{width:22px;height:22px}
+#desk{margin:0;height:calc(100dvh - 60px);min-height:600px;background:none}
+article{border:4px solid var(--bg);border-radius:12px;box-shadow:none}
+h3{height:36px;flex:none;padding:0 12px;gap:8px;font-weight:500;font-size:14px}
+h3:before{opacity:.65}h3 button{font-size:17px;opacity:.65}
+section{padding:8px 12px}
+.group{padding:2px 0;border:none;min-height:28px}
+.group small{font-size:12px}
+.person{height:26px;margin:0;font-size:13px}
+.person i{width:20px;height:20px;background:var(--line);color:var(--ink);font-size:11px}
+.tiles{display:flex;gap:8px}
+.tile{flex:1;min-width:0;min-height:0;background:#292929;color:#e8eaed;padding:4px;font-size:12px;border-radius:6px}
+.tile:first-child{background:#202124;box-shadow:inset 0 0 0 1px #a8c7fa}
+.tile i{height:36px;width:36px;font-size:17px;color:#e8eaed;background:#474747}
+.bubble{background:none;padding:0;margin:0 0 8px;font-size:13px;overflow-wrap:anywhere}
+.bubble b{color:var(--accent);font-weight:500;margin-inline-end:8px}
+footer{height:68px;padding:8px;gap:8px}
+footer button{display:flex;align-items:center;gap:8px;height:40px;font-size:13px}
+svg{width:18px;height:18px;vertical-align:middle}
+#stage{display:grid;grid-template-rows:1fr 40px;padding:12px;gap:8px}
+.paper{background:#f1f3f4;color:#202124;display:flex;flex-direction:column;justify-content:space-between;padding:5%;border-radius:4px;container-type:inline-size;overflow:hidden}
+.paper small{color:#5f6368;font-size:2cqw}.paper h2{font-size:5.8cqw;line-height:1.5;font-weight:600;margin:1cqw 0}
+.paper p{margin:0;font-size:2.6cqw}
+.paper svg{width:100%;height:45%;min-height:0}
+.pager{display:flex;align-items:center;justify-content:center;gap:16px;color:var(--mut);font-size:13px}
+.pager button{border:0;padding:4px 8px;font-size:18px}
+.grip{width:12px;height:12px}
+@media(max-width:850px){#desk{height:1360px}header{gap:4px;padding:0 8px}header strong,#picker svg,header small{display:none}header b{padding:0;border:0;font-size:13px}#picker{max-width:45%}#picker select{min-width:0}footer{position:sticky;bottom:0;z-index:100000}footer button{font-size:12px;padding:4px 8px}nav{left:8px}}
+</style>
+<style>header{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto;position:sticky;top:0;z-index:900000}
+#identity,#mediaControls{display:flex;align-items:center;gap:8px;min-width:0}
+#identity small{white-space:nowrap}
+#picker{justify-self:end;min-width:0;max-width:100%}
+#picker select{min-width:0}
+#mediaControls button{display:flex;align-items:center;justify-content:center;position:relative;border:1px solid var(--line);width:40px;height:40px;padding:0}
+#mediaControls button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+#mediaControls button svg{pointer-events:none;width:20px;height:20px}
+#mediaControls button::after{content:attr(data-tip);position:absolute;top:calc(100% + 8px);left:50%;transform:translateX(-50%);background:var(--ink);color:var(--card);border-radius:6px;padding:5px 10px;font:400 13px/1.7 Vazirmatn,Tahoma,sans-serif;white-space:nowrap;pointer-events:none;visibility:hidden}
+#mediaControls button.showTip::after{visibility:visible}
+#mediaControls button:hover{border-color:var(--accent)}
+#mediaControls button.active{color:var(--on);background:var(--accent)}
+#toolsMenu{position:fixed;top:56px}
+@media(max-width:960px){#identity small{display:none}#mediaControls button{font-size:0;gap:0;width:40px;padding:0}}
+@media(max-width:550px){header{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) 32px}#mediaControls{gap:4px}#picker select{padding:2px;font-size:12px}#menu{padding:0}}</style><style>
+.dark .paper{background:#202124;color:#f1f3f4}
+.dark .paper small{color:#bdc1c6}
+.dark .paper svg text{fill:#e8eaed}
+.dark .paper svg g>rect:first-child{fill:#101010}
+article{overflow:visible;background-clip:padding-box}
+article section{min-height:0;border-radius:0 0 8px 8px}
+.edge{position:absolute;touch-action:none;z-index:2;user-select:none}
+.edge.n,.edge.s{left:8px;right:8px;height:11px;cursor:ns-resize}
+.edge.e,.edge.w{top:8px;bottom:8px;width:11px;cursor:ew-resize}
+.edge.n{top:-4px}.edge.s{bottom:-4px}.edge.w{left:-4px}.edge.e{right:-4px}
+.edge.corner{width:16px;height:16px}
+.nw,.ne{top:-4px}.sw,.se{bottom:-4px}.nw,.sw{left:-4px}.ne,.se{right:-4px}
+.nw,.se{cursor:nwse-resize}.ne,.sw{cursor:nesw-resize}
+article:has(.edge:hover),article.moving{box-shadow:inset 0 0 0 1px var(--accent)}
+.guide{position:absolute;pointer-events:none;background:var(--accent);z-index:800000}
+.guide.x{width:2px;top:0;bottom:0}
+.guide.y{height:2px;left:0;right:0}
+body.adjusting{user-select:none}
+</style><body class="setup dark">
+<div id=wizard><form id=roomForm autocomplete=off>
+<strong dir=ltr>◩ Meet</strong>
+<h1 id=formTitle>ساخت اتاق</h1>
+<small>پیش‌نمایش محلی · ورود و دسترسی‌ها به سرور متصل نیستند.</small>
+<label>نام اتاق<input id=roomName required maxlength=90 pattern=".*\S.*" placeholder="مثلاً جلسه تیم طراحی"></label>
+<label>ورود مهمان<select id=guests><option>با تأیید میزبان در اتاق انتظار</option><option>ورود مستقیم</option><option>فقط کاربران واردشده به حساب</option></select></label>
+<label>رمز اتاق <small>اختیاری، فقط برای آزمایش</small><input type=password id=pass autocomplete=new-password placeholder="بدون رمز"></label>
+<details><summary>تنظیمات ورود، صدا و تصویر</summary>
+<label><input type=checkbox checked id=requireDisplayName> وارد کردن نام الزامی باشد</label>
+<label><input type=checkbox checked id=prejoin> نمایش صفحه بررسی صدا و تصویر</label>
+<label><input type=checkbox checked id=enableLobbyChat> گفت‌وگو در اتاق انتظار</label>
+<label><input type=checkbox checked id=startWithAudioMuted> شروع با میکروفون خاموش</label>
+<label><input type=checkbox checked id=startWithVideoMuted> شروع با دوربین خاموش</label>
+<label><input type=checkbox id=startLowBandwidthMode> حالت مصرف کمتر اینترنت</label>
+</details>
+<details><summary>گزینه‌های پیشرفته Jitsi</summary>
+<small>کلیدهای استخراج‌شده از <a target=_blank rel=noopener href="https://github.com/lvlahti/meet/blob/HEAD/config.js" dir=ltr>config.js</a> شامل تنظیمات سرور هم هستند. مقدار خالی یعنی پیش‌فرض. این مقادیر فقط در فرم آزمایشی می‌مانند.</small>
+<input id=searchKeys placeholder="جست‌وجو مثل recording یا chat" type=search>
+<div id=advanced dir=ltr></div></details>
+<div class=row><button class=primary id=enter>ساخت و ورود به اتاق</button><button type=button hidden id=cancelEdit>انصراف</button></div>
+</form></div>
+<header><div id=identity><strong dir=ltr>Meet</strong><b id=roomTitle></b><small>دموی محلی</small></div><div id=mediaControls role=group aria-label="صدا و تصویر"><button id=mic onclick="toggle(this,'میکروفون')"></button><button id=cam onclick="toggle(this,'دوربین')"></button></div><div id=picker><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="3" width="20" height="18" rx="2"/><path d="M15 3v18M15 13h7M2 16h13"/></svg><select id=layouts aria-label="چیدمان"></select></div><button id=menu aria-label="منوی جلسه">•••</button></header>
+<nav hidden id=toolsMenu><button id=settings>تنظیمات اتاق</button><button id=add>＋ پنل‌ها</button><button id=copy>کپی چیدمان</button><button id=rename>تغییر نام چیدمان</button><button id=del>حذف چیدمان</button><button id=reset>بازنشانی چیدمان</button><button onclick="localStorage.roomTheme=document.body.classList.toggle('dark')?'dark':'light'">تغییر تم</button></nav>
+<main id=desk></main>
+
+<script src="options.js"></script>
+<dialog id=modal><button style="float:left" onclick="modal.close()">×</button><div id=details></div></dialog>
+<script>
+const titles=['افراد','ارائه','ویدیو','گفت‌وگو','یادداشت','تخته سفید'],roles=['میزبان','ارائه‌دهنده','شرکت‌کننده'],names=['من','سارا احمدی','علی کریمی','نیلوفر مرادی','رضا نوری','مهسا حسینی'],rights=['میکروفون','دوربین','اشتراک صفحه','ویرایش تخته سفید','ضبط جلسه']
+const presets=[
+[[74,0,26,100],[27,0,46,69],[27,70,46,30],[0,0,26,100]],
+[[74,0,26,55],[0,0,73,100],null,[74,56,26,44]],
+[[74,0,26,100],null,[32,0,41,100],[0,0,31,100]],
+[[74,0,26,58],null,null,[74,59,26,41],[0,0,24,100],[25,0,48,100]],
+[[72,0,28,56],[0,0,72,76],[0,76,72,24],[72,56,28,44]]]
+let state=JSON.parse(localStorage.getItem('meetDemo3')||'null')||{list:['جلسه','ارائه','گفت‌وگو','همکاری'].map((name,p)=>({name,p})),idx:0,r:[0,1,2,2,2,2],perm:{},msgs:[['سارا','طرح جدید آماده بررسیه.'],['علی','نسخه موبایل رو هم ببینیم؟']],note:''}
+if(!state.sharingAdded){state.list.unshift({name:'اشتراک محتوا',p:4});state.idx=0;state.sharingAdded=true}
+let z=10,boxes,mode
+const save=()=>localStorage.setItem('meetDemo3',JSON.stringify(state)),current=()=>state.list[state.idx],panels=titles.map((name,k)=>{
+let a=document.createElement('article');desk.append(a);a.innerHTML='<h3>'+name+'<button class=push title="بستن">×</button></h3><section></section>'
+a.onpointerdown=()=>a.style.zIndex=++z
+a.querySelector('button').onclick=()=>{boxes[k]=null;render()}
+
+const heading=a.firstChild
+heading.title='برای جابه‌جایی بکشید؛ برای حرکت آزاد Alt را نگه دارید'
+for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
+ const handle=dir?document.createElement('div'):heading
+ if(dir){
+  handle.className='edge '+dir+(dir.length===2?' corner':'')
+  a.append(handle)
+ }
+ handle.onpointerdown=e=>{
+  if(!e.isPrimary||e.button!==0||e.target.closest('button'))return
+  e.preventDefault()
+  handle.setPointerCapture(e.pointerId)
+  const frame=desk.getBoundingClientRect(), rect=a.getBoundingClientRect()
+  const W=frame.width,H=frame.height
+  const start=[rect.left-frame.left,rect.top-frame.top,rect.right-frame.left,rect.bottom-frame.top]
+  const targets=[[0,W],[0,H]]
+  panels.forEach((p,i)=>{
+   if(i===k||!boxes[i])return
+   const r=p.getBoundingClientRect()
+   targets[0].push(r.left-frame.left,r.right-frame.left)
+   targets[1].push(r.top-frame.top,r.bottom-frame.top)
+  })
+  const guides=['x','y'].map(axis=>{
+   const g=document.createElement('div')
+   g.className='guide '+axis;g.hidden=true;desk.append(g);return g
+  })
+  document.body.classList.add('adjusting')
+  a.classList.add('moving')
+  const initial=boxes[k].slice()
+  function axis(i,delta,low,high,min,limit,free){
+   const l=start[i],r=start[i+2],g=guides[i]
+   g.hidden=true
+   if(dir&&!dir.includes(low)&&!dir.includes(high))return [l,r]
+   const moveLow=!dir||dir.includes(low),moveHigh=!dir||dir.includes(high)
+   const floor=moveLow?-l:l+min-r,ceil=moveHigh?limit-r:r-min-l
+   let shift=Math.max(floor,Math.min(ceil,delta)),distance=12,line
+   if(!free)for(const target of targets[i]){
+    for(const edge of (!dir?[l,r]:[moveLow?l:r])){
+     const candidate=target-edge,d=Math.abs(candidate-delta)
+     if(candidate>=floor&&candidate<=ceil&&d<distance){
+      distance=d;shift=candidate;line=target
+     }
+    }
+   }
+   if(line!==undefined&&line>0&&line<limit){
+    g.style[i?'top':'left']=line+'px';g.hidden=false
+   }
+   return [l+(moveLow?shift:0),r+(moveHigh?shift:0)]
+  }
+  handle.onpointermove=f=>{
+   const [l,r]=axis(0,f.pageX-e.pageX,'w','e',Math.min(215,W),W,f.altKey)
+   const [t,b]=axis(1,f.pageY-e.pageY,'n','s',125,H,f.altKey)
+   boxes[k]=[100*l/W,100*t/H,100*(r-l)/W,100*(b-t)/H]
+   place(k)
+  }
+  handle.onpointercancel=()=>{boxes[k]=initial;place(k)}
+  handle.onlostpointercapture=()=>{
+   handle.onpointermove=handle.onpointercancel=handle.onlostpointercapture=null
+   guides.forEach(g=>g.remove())
+   a.classList.remove('moving');document.body.classList.remove('adjusting');save()
+  }
+ }
+}
+return a})
+function place(k){let b=boxes[k],s=panels[k].style;s.display=b?'flex':'none';if(b)['left','top','width','height'].forEach((p,i)=>s[p]=b[i]+'%')}
+function render(){layouts.replaceChildren(...state.list.map((l,i)=>new Option(l.name,i)));layouts.selectedIndex=state.idx;del.disabled=state.idx<5
+mode=innerWidth<=850?'mobile':'desktop';let def=structuredClone(presets[current().p]),n=0
+if(mode==='mobile'&&current().p===4)def=[[0,50,100,26],[0,0,100,34],[0,34,100,16],[0,76,100,24]];else if(mode==='mobile')def=def.map(b=>b?[0,25*n++,100,24]:null)
+boxes=current()[mode]??=def;panels.forEach((a,k)=>place(k));save()}
+layouts.onchange=()=>{state.idx=layouts.selectedIndex;render()}
+copy.onclick=()=>{let l=structuredClone(current());l.name=prompt('نام چیدمان جدید',l.name+' شخصی');if(l.name){state.idx=state.list.push(l)-1;render()}}
+rename.onclick=()=>{current().name=prompt('نام چیدمان',current().name)||current().name;render()}
+del.onclick=()=>{if(state.idx>=5&&confirm('چیدمان حذف شود؟')){state.list.splice(state.idx,1);state.idx=0;render()}}
+reset.onclick=()=>{delete current()[mode];render()}
+function show(k){boxes[k]??=[5,5,mode==='mobile'?90:43,mode==='mobile'?23:60];panels[k].style.zIndex=++z;render();modal.close()}
+add.onclick=()=>{details.innerHTML='<b>نمایش پنل</b>'+titles.map((t,k)=>'<p><button onclick="show('+k+')">'+(boxes[k]?'✓ ':'＋ ')+t+'</button></p>').join('');modal.showModal()}
+let [people,slide,video,chat,notes,board]=panels.map(a=>a.children[1])
+function role(i,r){if(i>0&&names[i]){state.r[i]=r;delete state.perm[i];users();save()}}
+function users(){people.innerHTML='';people.title='برای تغییر نقش بکشید. برای مجوزها کلیک کنید.';roles.forEach((t,r)=>{
+let g=document.createElement('div');g.className='group';people.append(g);g.innerHTML='<small>'+t+' · '+state.r.filter(x=>x===r).length.toLocaleString('fa-IR')+'</small>'
+g.ondragover=e=>{e.preventDefault();g.classList.add('over')};g.ondragleave=()=>g.classList.remove('over');g.ondrop=e=>{e.preventDefault();role(+e.dataTransfer.getData('text/plain'),r)}
+names.forEach((name,i)=>{if(state.r[i]!==r)return;let b=document.createElement('button');g.append(b);b.className='person';b.innerHTML='<i>'+name[0]+'</i>'+name+'<small class=push>'+(i?'⋯':'شما')+'</small>';b.draggable=!!i;b.ondragstart=e=>e.dataTransfer.setData('text/plain',i);b.onclick=b.oncontextmenu=e=>{e.preventDefault();if(i)edit(i)}})})}
+function edit(i){let r=state.r[i],p=state.perm[i]||rights.map((_,j)=>r===0||r===1&&j<4)
+details.innerHTML='<b>'+names[i]+'</b><p>نقش <select>'+roles.map((t,j)=>'<option '+(r===j?'selected':'')+'>'+t+'</option>').join('')+'</select></p><small>تغییر نقش مجوزهای پیش‌فرض را برمی‌گرداند.</small>'+rights.map((t,j)=>'<label><input type=checkbox '+(p[j]?'checked':'')+'> '+t+'</label>').join('')
+details.querySelector('select').onchange=e=>{role(i,e.target.selectedIndex);edit(i)}
+details.querySelectorAll('input').forEach((c,j)=>c.onchange=()=>{p[j]=c.checked;state.perm[i]=p;save()});if(!modal.open)modal.showModal()}
+const fa=n=>n.toLocaleString('fa-IR')
+const deck=[
+ ['ساختار کلاس آنلاین','سه فضای اصلی برای تدریس، گفت‌وگو و تمرین','اشتراک محتوا','گفت‌وگو','همکاری'],
+ ['اشتراک محتوا','ارائه در مرکز توجه، با دسترسی هم‌زمان به افراد و پیام‌ها','ارائه','افراد','پیام‌ها'],
+ ['همکاری در کلاس','از طرح پرسش تا ثبت نتیجه روی تختهٔ مشترک','پرسش','تمرین','جمع‌بندی']
+]
+let pageNo=0
+slide.id='stage'
+function drawSlide(){
+ const [title,sub,...labels]=deck[pageNo]
+ slide.innerHTML='<div class=paper><small>طراحی تجربهٔ یادگیری  /  فصل اول</small><div><h2>'+title+'</h2><p>'+sub+'</p></div><svg viewBox="0 0 660 156" aria-hidden="true">'+labels.map((label,i)=>{
+ const x=450-i*220
+ return '<g transform="translate('+x+',0)"><rect width="198" height="116" rx="7" fill="#25272b"/>'+
+ presets[[4,2,3][i]].map((b,k)=>b?'<rect x="'+(8+b[0]*1.82)+'" y="'+(8+b[1])+'" width="'+(b[2]*1.82-2)+'" height="'+(b[3]-2)+'" rx="3" fill="'+(b[2]>40?'#8ab4f8':'#737983')+'"/>':'').join('')+
+ '<text x="99" y="146" text-anchor="middle" fill="#25272b" font-size="16">'+label+'</text></g>'
+ }).join('')+'</svg></div><div class=pager><button aria-label="قبلی" onclick="turn(-1)">→</button>'+fa(pageNo+1)+' از '+fa(deck.length)+'<button aria-label="بعدی" onclick="turn(1)">←</button></div>'
+}
+function turn(delta){pageNo=(pageNo+delta+deck.length)%deck.length;drawSlide()}
+drawSlide()
+
+video.innerHTML='<div class=tiles>'+names.slice(1,4).map(n=>'<div class=tile><i>'+n[0]+'</i>'+n+'</div>').join('')+'</div>'
+chat.style.cssText='display:flex;flex-direction:column';chat.innerHTML='<div style="flex:1;overflow:auto"></div><form class=row><input placeholder="پیام شما…" required><button class=primary>ارسال</button></form>'
+function message([n,m]){let d=document.createElement('div');d.className='bubble';let by=document.createElement('b');by.textContent=n;d.append(by,m);chat.firstChild.append(d);chat.firstChild.scrollTop=chat.firstChild.scrollHeight}
+state.msgs.forEach(message);chat.lastChild.onsubmit=e=>{e.preventDefault();let item=['من',e.target.elements[0].value];state.msgs.push(item);message(item);e.target.reset();save()}
+notes.innerHTML='<textarea placeholder="یادداشت جلسه…"></textarea>';notes.firstChild.value=state.note;notes.firstChild.oninput=e=>{state.note=e.target.value;save()}
+board.innerHTML='<canvas width=900 height=600></canvas><button>پاک کردن</button>';let c=board.firstChild,ctx=c.getContext('2d');ctx.lineWidth=4;ctx.strokeStyle='#5348b9'
+c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);ctx.beginPath();ctx.moveTo(e.offsetX*900/c.clientWidth,e.offsetY*600/c.clientHeight)}
+c.onpointermove=e=>{if(c.hasPointerCapture(e.pointerId)){ctx.lineTo(e.offsetX*900/c.clientWidth,e.offsetY*600/c.clientHeight);ctx.stroke()}}
+board.lastChild.onclick=()=>ctx.clearRect(0,0,900,600)
+function control(b,t){
+ const active=b.classList.contains('active')
+ b.setAttribute('aria-pressed',active);b.setAttribute('aria-label',t);b.dataset.tip=(active?'خاموش کردن ':'روشن کردن ')+t;b.setAttribute('aria-description',b.dataset.tip)
+ b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">'+(b===mic?'<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/>':'<rect x="2" y="5" width="14" height="14" rx="3"/><path d="M16 10l6-4v12l-6-4"/>')+(active?'':'<path d="M2 2l20 20"/>')+'</svg>'
+}
+let tipTimer
+function hideMediaTip(){
+ clearTimeout(tipTimer)
+ for(const button of [mic,cam])button.classList.remove('showTip')
+}
+for(const button of [mic,cam]){
+ button.addEventListener('pointerenter',e=>{
+  if(e.pointerType==='touch')return
+  hideMediaTip()
+  tipTimer=setTimeout(()=>button.classList.add('showTip'),1000)
+ })
+ button.addEventListener('focus',()=>{
+  if(button.matches(':focus-visible')){hideMediaTip();button.classList.add('showTip')}
+ })
+ for(const event of ['blur','pointerleave','pointerdown','pointercancel'])button.addEventListener(event,hideMediaTip)
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')hideMediaTip()})
+function toggle(b,t){hideMediaTip();b.classList.toggle('active');control(b,t)}
+control(mic,'میکروفون');control(cam,'دوربین')
+for(const key of configKeys.sort()){
+ if(document.getElementById(key)||key==='subject')continue
+ const l=document.createElement('label'),field=document.createElement('input')
+ l.append(key,field);field.placeholder='Default';advanced.append(l)
+}
+searchKeys.oninput=()=>{for(const l of advanced.children)l.style.display=l.textContent.toLowerCase().includes(searchKeys.value.toLowerCase())?'flex':'none'}
+menu.onclick=()=>toolsMenu.hidden=!toolsMenu.hidden
+document.addEventListener('click',e=>{if(!e.target.closest('#menu, #layouts'))toolsMenu.hidden=true})
+document.addEventListener('keydown',e=>{if(e.key==='Escape')toolsMenu.hidden=true})
+let snapshot
+const fields=()=>Array.from(roomForm.elements).filter(f=>f.matches('input,select'))
+settings.onclick=()=>{
+ snapshot=fields().map(f=>f.type==='checkbox'?f.checked:f.value)
+ formTitle.textContent='تنظیمات اتاق';enter.textContent='ذخیره تغییرات';cancelEdit.hidden=false
+ document.body.classList.add('setup');window.scrollTo(0,0)
+}
+cancelEdit.onclick=()=>{fields().forEach((f,i)=>f[f.type==='checkbox'?'checked':'value']=snapshot[i]);searchKeys.oninput();document.body.classList.remove('setup')}
+roomForm.onsubmit=e=>{
+ e.preventDefault()
+ if(!snapshot){
+ if(!startWithAudioMuted.checked)toggle(mic,'میکروفون')
+ if(!startWithVideoMuted.checked)toggle(cam,'دوربین')
+ }
+ roomTitle.textContent=roomName.value.trim()
+ roomTitle.title=guests.value+(pass.value?' · رمزدار':' · بدون رمز')
+ document.body.classList.remove('setup');render();window.scrollTo(0,0)
+}
+document.body.classList.toggle('dark',localStorage.roomTheme!=='light');onresize=render;users();render()
+if(location.hash==='#class'){roomName.value='طراحی محصول';roomForm.requestSubmit()}
+</script></html>
+
+
+
