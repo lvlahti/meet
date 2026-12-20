@@ -74,6 +74,8 @@ try{
  const participant=await post('join',{id:sample.id,guest:true,name:'مهدی'})
  assert.equal(participant.role,'participant')
  assert.ok(participant.video.jwt)
+ assert.equal(participant.displayName,'مهدی')
+ assert.equal(JSON.parse(Buffer.from(participant.video.jwt.split('.')[1],'base64url')).context.user.name,'مهدی')
  assert.equal((await post('join',{id:sample.id,name:' teacher ',password})).role,'host')
  await post('join',{id:sample.id,guest:false,name:'teacher',password:'wrong'},403)
  await post('info',{id:room.id},404);await post('list',{},401)

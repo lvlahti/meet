@@ -538,7 +538,7 @@ function enterRoom(roomId,result){
  function proceed(){
  stop()
  if(expires<=Date.now())return location.reload()
- sessionStorage.setItem('meet.class.'+roomId,JSON.stringify({jwt:result.video.jwt,name:result.name,role:result.role,config,lang:en?'en':'fa',expires}))
+ sessionStorage.setItem('meet.class.'+roomId,JSON.stringify({jwt:result.video.jwt,displayName:result.displayName,name:result.name,role:result.role,config,lang:en?'en':'fa',expires}))
  location.assign('/'+roomId)
  }
  if(config.prejoin===false)return proceed()

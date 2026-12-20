@@ -10,7 +10,7 @@ const cfg=window.config, en=ticket.lang==='en'
 const t=(fa,english)=>en?english:fa
 const allowed=k=>!cfg.toolbarButtons||cfg.toolbarButtons.includes(k)
 const number=n=>n.toLocaleString(en?'en':'fa')
-const names=[t('افراد','People'),t('ارائه','Stage'),t('دوربین‌ها','Cameras'),t('گفت‌وگو','Chat'),t('یادداشت شخصی','Personal notes')]
+const names=[t('کاربران','Users'),t('ارائه','Stage'),t('دوربین‌ها','Cameras'),t('گفت‌وگو','Chat'),t('یادداشت شخصی','Personal notes')]
 const presets=[
  [[72,0,28,55],[0,0,72,75],[0,75,72,25],[72,55,28,45]],
  [[74,0,26,57],[0,0,74,100],null,[74,57,26,43]],
@@ -54,7 +54,48 @@ function workspace(page,store,conf){
  menu.hidden=true
  const more=button('•••',()=>menu.hidden=!menu.hidden)
  more.title=t('پنل‌ها و چیدمان','Panels and layout')
- head.append(brand,title,picker,more,menu)
+ const endLabel=t('پایان جلسه برای همه','End meeting for everyone')
+ function mayEnd(){
+ const state=store.getState()
+ return ticket.role==='host'&&state['features/base/participants']?.local?.role==='moderator'
+ &&state['features/base/conference']?.conference===conf&&!conf.getBreakoutRooms?.()?.isBreakoutRoom?.()&&conf.isEndConferenceSupported?.()
+ }
+ const end=button('',async()=>{
+ if(!mayEnd()||!confirm(t('جلسه برای همهٔ کاربران پایان پیدا کند؟','End this meeting for everyone?'))||!mayEnd())return
+ end.disabled=true
+ try{await conf.end()}catch{alert(t('پایان جلسه انجام نشد','Could not end meeting'))}finally{end.disabled=false}
+ })
+ end.className='meet-end';end.title=endLabel;end.setAttribute('aria-label',endLabel);end.hidden=true
+ head.append(end,brand,title,picker,more,menu)
+ // The conferencing UI mounts menus directly on body, outside the toolbar.
+ let anchor
+ function remember(e){
+ if(e.target.closest('.meet-dropdown'))return
+ anchor=e.target.closest('#new-toolbox [role=button],#new-toolbox button,#new-toolbox .toolbox-button-wth-dialog,#new-toolbox .toolbox-icon')
+ if(!anchor&&e.target.closest('#new-toolbox'))anchor=e.target
+ }
+ function alignPanel(el){
+ const target=el.meetTrigger
+ if(!target?.isConnected)return
+ const r=target.getBoundingClientRect()
+ const top=Math.ceil(Math.max(r.bottom,page.getBoundingClientRect().top+(mobile?54:62)))+3
+ const width=el.querySelector('.popover-content')?.getBoundingClientRect().width||el.offsetWidth
+ el.style.setProperty('--drop-y',top+'px')
+ el.style.setProperty('--drop-x',Math.max(6,Math.min(innerWidth-width-8,r.left+r.width/2-width/2))+'px')
+ }
+ const menuResize=new ResizeObserver(entries=>entries.forEach(x=>alignPanel(x.target)))
+ const portals=new MutationObserver(changes=>{
+ for(const change of changes){
+ for(const el of change.removedNodes)if(el.meetTrigger)menuResize.unobserve(el)
+ for(const el of change.addedNodes){
+ if(!el.querySelector?.('.popover-content')||!anchor?.isConnected)continue
+ el.meetTrigger=anchor;el.classList.add('meet-dropdown');alignPanel(el);menuResize.observe(el)
+ }
+ }
+ })
+ const triggers=['pointerdown','keydown','click','pointerover']
+ for(const event of triggers)document.addEventListener(event,remember,true)
+ portals.observe(document.body,{childList:true})
  root.append(head,desk)
  let boxes=[],z=5,mobile=false,savedKey='',activeMobile=1
  const save=()=>{if(!mobile)prefs[savedKey]=boxes;prefs.mode=picker.selectedIndex;try{localStorage.setItem(cacheKey,JSON.stringify(prefs))}catch{}}
@@ -71,8 +112,12 @@ function workspace(page,store,conf){
  h.append(close)
  }
  if(k===0||k===3){
- const actions=button('•••',()=>store.dispatch({type:k===0?'PARTICIPANTS_PANE_OPEN':'OPEN_CHAT'}))
- actions.title=k===0?t('مدیریت افراد','Manage people'):t('گفت‌وگو و نظرسنجی','Chat and polls')
+ const actions=button('•••',()=>{
+ if(k===0)return store.dispatch({type:'PARTICIPANTS_PANE_OPEN'})
+ store.dispatch({type:'SET_FOCUSED_TAB',tabId:'polls-tab'})
+ store.dispatch({type:'OPEN_CHAT',tabId:'polls-tab'})
+ })
+ actions.title=k===0?t('مدیریت کاربران','Manage people'):t('گفت‌وگو و نظرسنجی','Chat and polls')
  h.insertBefore(actions,h.lastChild)
  }
  if(k===1){
@@ -157,26 +202,144 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  try{note.value=localStorage.getItem(cacheKey+'.note')||''}catch{}
  note.oninput=()=>{try{localStorage.setItem(cacheKey+'.note',note.value)}catch{}}
  notes.append(note)
+ const clean=s=>String(s||'')
+ const who=p=>clean(p.name||p.displayName||p.userContext?.name||(p.local?ticket.displayName:''))||t('شرکت‌کننده','Participant')
+ const role=p=>{
+ const r=p.local?ticket.role:p.userContext?.classRole
+ return r==='host'||!r&&p.role==='moderator'?0:r==='presenter'?1:2
+ }
+ const avatar=(el,p)=>{el.className='meet-avatar'+(role(p)===0?' host':'');el.setAttribute('aria-hidden','true');return el}
+ const tabs=node('div','meet-tabs'),threads=node('select'),colors=node('select')
+ const publicTab=button(t('عمومی','Public'),()=>switchTo(''))
+ const privateTab=button('',()=>switchTo(nextUnread||lastThread||'*'))
+ const palette=['#8ab4f8','#f28b82','#fdd663','#81c995','#c58af9','#ffb4df']
+ colors.setAttribute('aria-label',t('رنگ پیام من','My message color'))
+ colors.title=colors.getAttribute('aria-label')
+ palette.forEach((color,i)=>{
+ const option=new Option(t(['آبی','قرمز','زرد','سبز','بنفش','صورتی'][i],['Blue','Red','Yellow','Green','Purple','Pink'][i]),color)
+ option.style.color=color;option.style.background='#202124';colors.add(option)
+ })
+ colors.value=palette.includes(prefs.color)?prefs.color:palette[0]
+ function publishColor(){
+ colors.style.backgroundColor=colors.value
+ try{conf.setLocalParticipantProperty?.('meetChatColor',colors.value)}catch{}
+ }
+ publishColor()
+ colors.onchange=()=>{prefs.color=colors.value;save();publishColor();paint(true)}
+ threads.setAttribute('aria-label',t('مخاطب خصوصی','Private recipient'))
+ threads.onchange=()=>switchTo(threads.value)
  const stream=node('div','meet-messages'),composer=node('form','meet-composer'),field=node('input')
- field.placeholder=t('پیام به همه…','Message everyone…')
  field.maxLength=2000;field.required=true
  const send=node('button','',t('ارسال','Send'))
- composer.append(field,send);chat.append(stream,composer)
- for(const target of [composer,note])target.onkeydown=target.onkeyup=e=>e.stopPropagation()
+ tabs.append(publicTab,privateTab,colors)
+ composer.append(field,send);chat.append(tabs,threads,stream,composer)
+ for(const target of [composer,note,threads,colors])target.onkeydown=target.onkeyup=e=>e.stopPropagation()
+ let thread='',lastThread='',nextUnread='',signature='',prevMessages,roster=[],menuTarget
+ const drafts=new Map(),seen=new WeakSet(),known=new Map()
+ const context=node('div','meet-context')
+ context.hidden=true
+ context.append(button(t('گفت‌وگوی خصوصی','Private chat'),()=>{context.hidden=true;showChat(menuTarget)}))
+ root.append(context)
+ function canSend(state,p){
+ const c=state['features/chat'],settings=state['features/base/config']||cfg
+ if(!c||blocked(3)||settings.disableChat||c.isLobbyChatActive)return false
+ if(!p)return !c.groupChatWithPermissions&&!state['features/dynamic-branding']?.groupChatRequiresPermission
+ const rule=(settings.remoteVideoMenu||cfg.remoteVideoMenu)?.disablePrivateChat
+ if(p.local||p.fakeParticipant||c.privateChatWithPermissions)return false
+ if(rule==='allow-moderator-chat')return p.role==='moderator'||state['features/base/participants'].local?.role==='moderator'
+ if(rule==='disable-visitor-chat')return !p.isVisitor&&!state['features/visitors']?.iAmVisitor
+ return !rule
+ }
+ function showChat(target){
+ if(blocked(3))return
+ if(mobile){activeMobile=3;render()}
+ else{boxes[3]??=[58,32,42,68];place(3);panels[3].style.zIndex=z+=2}
+ switchTo(target);field.focus()
+ }
+ function switchTo(target){
+ drafts.set(thread,field.value);thread=target
+ if(thread)lastThread=thread
+ field.value=drafts.get(thread)||''
+ paint(true);stream.scrollTop=stream.scrollHeight
+ }
+ function openMenu(e,p,row){
+ if(!canSend(store.getState(),p))return
+ e.preventDefault();menuTarget=p.id;context.hidden=false
+ const rect=page.getBoundingClientRect(),r=row.getBoundingClientRect()
+ context.style.left=Math.max(0,Math.min((e.clientX||r.left)-rect.left,rect.width-context.offsetWidth))+'px'
+ context.style.top=Math.max(0,Math.min((e.clientY||r.bottom)-rect.top,rect.height-context.offsetHeight))+'px'
+ }
  composer.onsubmit=e=>{
  e.preventDefault()
+ const state=store.getState(),message=field.value.trim()
+ const peer=thread?state['features/base/participants'].remote.get(thread):undefined
+ if(!message||thread&&!peer||!canSend(state,peer))return
+ // SEND_MESSAGE reads the current recipient synchronously. Never fall back to a public send.
+ store.dispatch({type:'SET_PRIVATE_MESSAGE_RECIPIENT',participant:peer})
+ try{
+ const latest=store.getState(),c=latest['features/chat']
+ if((c.privateMessageRecipient?.id||'')!==thread||!canSend(latest,peer)||thread&&latest['features/base/participants'].remote.get(thread)!==peer)return
+ store.dispatch({type:'SEND_MESSAGE',message,ignorePrivacy:false})
+ field.value='';drafts.delete(thread)
+ }finally{store.dispatch({type:'SET_PRIVATE_MESSAGE_RECIPIENT',participant:undefined})}
+ }
+ function paint(force=false){
+ if(blocked(3))return
  const state=store.getState(),c=state['features/chat']
- if(!field.value.trim())return
- if(!c||c.privateMessageRecipient||c.isLobbyChatActive||c.groupChatWithPermissions||state['features/dynamic-branding']?.groupChatRequiresPermission||state['features/base/config']?.disableChat){
- store.dispatch({type:'OPEN_CHAT'});return
+ if(!c)return
+ const local=state['features/base/participants'].local?.id
+ const peers=new Map(roster.filter(p=>!p.local).map(p=>[p.id,p]))
+ const enabled=thread?peers.has(thread)&&canSend(state,peers.get(thread)):canSend(state)
+ const key=[prevRoster,thread,enabled,panels[3].hidden,document.hidden,!!c.isOpen].join('|')
+ if(!force&&signature===key&&prevMessages===c.messages)return
+ signature=key;prevMessages=c.messages
+ const follow=stream.scrollHeight-stream.scrollTop-stream.clientHeight<45
+ const messages=[],unread=new Map(),choices=new Map()
+ for(const p of peers.values())if(canSend(state,p))choices.set(p.id,who(p))
+ for(const m of c.messages||[]){
+ if(m.lobbyChat||m.sentToVisitor||m.isDeleted||m.isModerated||m.isReaction||typeof m.message!=='string')continue
+ const own=m.participantId===local
+ const target=m.privateMessage?(own?m.recipientId:m.participantId):''
+ if(m.privateMessage&&(!target||!own&&m.recipientId&&m.recipientId!==local))continue
+ if(target){
+ if(!choices.has(target))choices.set(target,known.get(target)||clean(own?m.recipient:m.displayName)||t('کاربر','User'))
+ if(!own&&target===thread&&!panels[3].hidden&&!document.hidden&&!c.isOpen)seen.add(m)
+ if(!own&&!seen.has(m))unread.set(target,(unread.get(target)||0)+1)
  }
- store.dispatch({type:'SEND_MESSAGE',message:field.value.trim(),ignorePrivacy:false})
- field.value=''
+ if(target===thread)messages.push(m)
  }
+ nextUnread=unread.keys().next().value
+ const count=[...unread.values()].reduce((a,b)=>a+b,0)
+ privateTab.textContent=t('خصوصی','Private')+(count?' · '+number(count):'')
+ panels[3].firstChild.children[1].textContent=names[3]+(count?' · '+number(count):'')
+ publicTab.setAttribute('aria-pressed',!thread);privateTab.setAttribute('aria-pressed',!!thread)
+ threads.hidden=!thread
+ if(thread){
+ threads.replaceChildren(new Option(t('انتخاب مخاطب','Select recipient'),'*'))
+ for(const [id,name] of [...choices].sort(([a],[b])=>(unread.get(b)||0)-(unread.get(a)||0))){
+ const suffix=[...choices.values()].filter(n=>n===name).length>1?' · '+id.slice(-4):''
+ threads.add(new Option(name+suffix+(unread.has(id)?' · '+number(unread.get(id)):'')+(!peers.has(id)?t(' (خارج شده)',' (left)'):''),id))
+ }
+ threads.value=thread
+ }
+ field.disabled=send.disabled=!enabled
+ field.placeholder=!enabled?t('ارسال در دسترس نیست','Sending unavailable'):thread?t('پیام خصوصی به ','Private message to ')+choices.get(thread):t('پیام به همه…','Message everyone…')
+ stream.replaceChildren()
+ if(thread==='*')stream.append(node('small','',count?t('از فهرست بالا پیام‌های خوانده‌نشده را باز کنید','Choose an unread conversation above'):t('پیام خصوصی خوانده‌نشده ندارید','No unread private messages')))
+ for(const m of messages.slice(-150)){
+ const row=node('div','meet-message'),own=m.participantId===local
+ const color=own?colors.value:conf.getParticipantById?.(m.participantId)?.getProperty?.('meetChatColor')
+ row.style.setProperty('--sender',palette.includes(color)?color:palette[0])
+ row.append(node('bdi','',known.get(m.participantId)||clean(m.displayName)),node('div','',m.message))
+ stream.append(row)
+ }
+ if(follow)stream.scrollTop=stream.scrollHeight
+ }
+
  const reset=button(t('بازنشانی چیدمان','Reset layout'),()=>{delete prefs[savedKey];menu.hidden=true;render()})
  const theme=button(t('تغییر تم','Switch theme'),()=>{prefs.light=!prefs.light;page.classList.toggle('meet-light',!!prefs.light);save();menu.hidden=true})
  menu.append(reset,theme)
- const outside=e=>{if(!head.contains(e.target))menu.hidden=true}
+ const outside=e=>{if(!head.contains(e.target))menu.hidden=true;if(!context.contains(e.target))context.hidden=true}
  document.addEventListener('pointerdown',outside)
  function place(k){
  const b=boxes[k],p=panels[k]
@@ -184,7 +347,16 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  if(b)for(const [i,key] of ['left','top','width','height'].entries())p.style[key]=b[i]+'%'
  if(k===1)fit()
  }
+ function dock(){
+ const panel=document.getElementById('sideToolbarContainer')
+ if(!panel||panels[3].hidden)return
+ const b=chat.getBoundingClientRect()
+ Object.assign(panel.style,{position:'fixed',left:b.left+'px',top:b.top+'px',width:b.width+'px',height:b.height+'px',zIndex:140})
+ }
  function fit(){
+ document.querySelectorAll('.meet-dropdown').forEach(alignPanel)
+ if(store.getState()['features/chat']?.isOpen)dock()
+ page.style.setProperty('--controls-start',(en?head.clientWidth-picker.offsetLeft:picker.offsetLeft+picker.offsetWidth)+10+'px')
  const space=page.querySelector('#videospace')
  if(!space||!root.isConnected)return
  const b=stage.getBoundingClientRect(),p=page.getBoundingClientRect()
@@ -207,42 +379,55 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  page.append(root);page.classList.add('meet-live');page.classList.toggle('meet-light',!!prefs.light)
  render()
  const observer=new ResizeObserver(()=>{if(mobile!==(page.clientWidth<790))render();else fit()})
- observer.observe(page);observer.observe(stage)
- let prevMessages,prevRoster='',tiles=new Map()
+ observer.observe(page);observer.observe(stage);observer.observe(picker);observer.observe(chat)
+ let prevRoster='',tiles=new Map()
  function refresh(state){
+ end.hidden=!mayEnd()
  const participants=state['features/base/participants']||{}
  const all=[participants.local,...(participants.remote?.values?.()||[])].filter(p=>p&&!p.fakeParticipant)
+ const byId=new Map(all.map(p=>[p.id,p]))
+ const active=byId.get(state['features/large-video']?.participantId)
+ page.querySelector('#dominantSpeakerAvatarContainer')?.classList.toggle('meet-host',!!active&&role(active)===0)
+ for(const icon of page.querySelectorAll('.avatar-container')){
+ const tile=icon.closest('[id^="participant_"],[id^="localVideoContainer"]')
+ const user=tile?.id.startsWith('localVideoContainer')?participants.local:byId.get(tile?.id.split('_')[1])
+ icon.classList.toggle('meet-host',!!user&&role(user)===0)
+ }
  const tracks=state['features/base/tracks']||[]
- const who=p=>p.name||p.displayName||p.userContext?.name||(p.local?t('شما','You'):t('شرکت‌کننده','Participant'))
- const role=p=>p.role==='moderator'?0:(p.local?ticket.role:p.userContext?.classRole)==='presenter'?1:2
- const roster=JSON.stringify(all.map(p=>[p.id,who(p),role(p),p.raisedHandTimestamp,!!p.dominantSpeaker]))
- if(roster!==prevRoster){
- prevRoster=roster;people.replaceChildren()
+ roster=all
+ for(const p of all)known.set(p.id,who(p))
+ const hash=JSON.stringify(all.map(p=>[p.id,who(p),role(p),p.raisedHandTimestamp,!!p.dominantSpeaker,canSend(state,p),conf.getParticipantById?.(p.id)?.getProperty?.('meetChatColor')]))
+ if(hash!==prevRoster){
+ prevRoster=hash;people.replaceChildren()
  ;[t('میزبان','Hosts'),t('ارائه‌دهنده','Presenters'),t('شرکت‌کننده','Participants')].forEach((label,index)=>{
  const list=all.filter(p=>role(p)===index)
  if(!list.length)return
  people.append(node('small','',label+' · '+number(list.length)))
  for(const p of list){
  const row=node('div','meet-user')
- row.append(node('i','',Array.from(who(p))[0]),node('bdi','',who(p)))
+ row.append(avatar(node('i'),p),node('bdi','',who(p)))
+ if(!p.local&&canSend(state,p)){
+ row.tabIndex=0;row.setAttribute('role','button');row.setAttribute('aria-haspopup','true')
+ row.oncontextmenu=row.onclick=e=>openMenu(e,p,row)
+ row.onkeydown=e=>{if(['Enter',' ','ContextMenu'].includes(e.key))openMenu(e,p,row)}
+ }
  if(p.local)row.append(node('small','',t('شما','You')))
  if(p.raisedHandTimestamp)row.append(node('small','',t('دست بالا','Hand raised')))
  row.classList.toggle('speaking',!!p.dominantSpeaker);people.append(row)
  }
  })
  }
- const messages=state['features/chat']?.messages
- if(messages&&messages!==prevMessages&&!blocked(3)){
- prevMessages=messages
- const follow=stream.scrollHeight-stream.scrollTop-stream.clientHeight<45
- stream.replaceChildren()
- for(const m of messages.filter(m=>!m.privateMessage&&!m.lobbyChat&&!m.sentToVisitor&&!m.isDeleted&&!m.isModerated&&!m.isReaction&&typeof m.message==='string').slice(-150)){
- const row=node('div')
- row.append(node('bdi','',m.displayName||who(all.find(p=>p.id===m.participantId)||{})),document.createTextNode('  '+m.message))
- stream.append(row)
+ const c=state['features/chat']
+ if(c?.isOpen&&!c.isLobbyChatActive&&!blocked(3)){
+ if(c.privateMessageRecipient||!c.focusedTab||c.focusedTab==='chat-tab'){
+ store.dispatch({type:'CLOSE_CHAT'})
+ showChat(c.privateMessageRecipient?.id||'')
+ }else{
+ if(panels[3].hidden)showChat(thread)
+ dock()
  }
- if(follow)stream.scrollTop=stream.scrollHeight
  }
+ paint()
  const current=new Set()
  for(const p of all){
  if(p.local&&cfg.disableSelfView)continue
@@ -259,12 +444,14 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  const source=track?.jitsiTrack?.getOriginalStream?.()||track?.getOriginalStream?.()
  if(v.srcObject!==(source||null)){v.srcObject=source||null;if(source)v.play().catch(()=>{})}
  v.hidden=!source;initial.hidden=!!source
- if(caption.textContent!==who(p)){caption.textContent=who(p);initial.textContent=Array.from(who(p))[0]}
+ if(caption.textContent!==who(p)){caption.textContent=who(p);}avatar(initial,p)
  tile.classList.toggle('speaking',!!p.dominantSpeaker)
  }
  for(const [key,item] of tiles)if(!current.has(key)){item.v.srcObject=null;item.tile.remove();tiles.delete(key)}
  }
  return {refresh,destroy(){
+ portals.disconnect();menuResize.disconnect()
+ for(const event of triggers)document.removeEventListener(event,remember,true)
  observer.disconnect();document.removeEventListener('pointerdown',outside)
  for(const {v} of tiles.values())v.srcObject=null
  root.remove();page.classList.remove('meet-live','meet-light')

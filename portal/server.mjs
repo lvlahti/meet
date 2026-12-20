@@ -106,7 +106,7 @@ http.createServer(async(req,res)=>{
  }
  const name=typeof b.name==='string'?b.name.trim():''
  if(!name||name.length>64||b.guest===true&&!r.guest)fail(403)
- const u=b.guest===true?{name:'Guest · '+name,role:'participant'}:r.users.find(x=>x.name===name)
+ const u=b.guest===true?{name,role:'participant'}:r.users.find(x=>x.name===name)
  if(!u||u.password&&(typeof b.password!=='string'||!await verify(b.password,u.password)))fail(403)
  if(r.password&&(typeof b.roomPass!=='string'||!await verify(b.roomPass,r.password)))fail(412)
  if(read(id)?.version!==r.version)fail(409)
