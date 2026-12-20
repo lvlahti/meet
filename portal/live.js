@@ -100,10 +100,14 @@ function workspace(page,store,conf){
  menu.append(node('strong','meet-menu-label',more.title))
  const advanced=button(t('ابزارها و تنظیمات جلسه','Meeting tools and settings')+'  ‹',()=>{
  menu.hidden=true
- const toggle=overflowTrigger()
- if(toggle)toggle.click()
- else store.dispatch({type:'SET_OVERFLOW_MENU_VISIBLE',visible:true})
+ // Wait until the click that closed the first menu has finished bubbling.
+ requestAnimationFrame(()=>{
+ if(!root.isConnected)return
  anchor=more
+ store.dispatch({type:'SET_TOOLBOX_VISIBLE',visible:true})
+ store.dispatch({type:'SET_OVERFLOW_MENU_VISIBLE',visible:true})
+ store.dispatch({type:'SET_TOOLBAR_HOVERED',hovered:true})
+ })
  })
  function overflowTrigger(){
  const candidates=[...page.querySelectorAll('#new-toolbox .context-menu .toolbox-button')].filter(x=>!x.querySelector('.hangup-menu-button'))
@@ -151,7 +155,7 @@ function workspace(page,store,conf){
  for(const el of change.removedNodes)if(el.meetTrigger)menuResize.unobserve(el)
  for(const el of change.addedNodes){
  if(!el.querySelector?.('.popover-content'))continue
- if(el.querySelector('#overflow-context-menu')||store.getState()['features/toolbox']?.overflowMenuVisible)anchor=more
+ if(el.querySelector('#overflow-context-menu')||store.getState()['features/toolbox']?.overflowMenuVisible){anchor=more;el.classList.add('meet-tools-popup')}
  if(!anchor?.isConnected)continue
  el.meetTrigger=anchor;el.classList.add('meet-dropdown');alignPanel(el);menuResize.observe(el)
  }
@@ -177,7 +181,6 @@ function workspace(page,store,conf){
  }
  }
  function hidePanel(k){
- if(k===5)store.dispatch({type:'PARTICIPANTS_PANE_CLOSE'})
  if(k===8)requestedPoll=false
  if((k===3||k===8)&&store.getState()['features/chat']?.isOpen)store.dispatch({type:'CLOSE_CHAT'})
  if(k===1){docMenu.hidden=true;if(media?.pause&&!media.paused)media.pause()}
@@ -190,7 +193,7 @@ function workspace(page,store,conf){
  const a=node('section','meet-panel'),h=node('div','meet-h'),body=node('div','meet-body')
  h.append(node('span','','⠿'),node('b','',name))
  a.append(h,body);desk.append(a)
- const front=()=>{if(z>=120){panels.slice().sort((a,b)=>a.style.zIndex-b.style.zIndex).forEach((p,i)=>p.style.zIndex=2+i*2);z=12}a.style.zIndex=z+=2;if(k===1||k===7)fit();if(k===5)dockGroups()}
+ const front=()=>{if(z>=120){panels.slice().sort((a,b)=>a.style.zIndex-b.style.zIndex).forEach((p,i)=>p.style.zIndex=2+i*2);z=12}a.style.zIndex=z+=2;if(k===1||k===7)fit()}
  a.onpointerdown=front
  const close=button('×',()=>hidePanel(k))
  close.title=t('بستن پنل','Close panel')
@@ -211,7 +214,7 @@ function workspace(page,store,conf){
  openPanel(k)
  if(k===7)startBoard()
  if(k===8)openPolls()
- if(k===6&&!screenStream&&allowed('desktop'))share.click()
+ if(k===6&&!screenStream&&allowed('desktop'))toggleScreenShare()
  })
  add.dataset.panel=String(k)
  menu.append(add)
@@ -383,22 +386,18 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  }
  const timer=ticket.access?setInterval(poll,2000):null
  poll()
- function screenControl(){
- const controls=[...page.querySelectorAll('#new-toolbox .toolbox-button[aria-pressed]')]
- const label=/screen|desktop|اشتراک.*صفحه|صفحه.*اشتراک|میزکار|نمایشگر/i
- return controls.find(el=>label.test(el.getAttribute('aria-label')||''))||
- controls.find(el=>el.querySelector('[data-testid="icon-share-desktop"]'))
+ function toggleScreenShare(){
+ // Invoke Jitsi's registered startScreenShareFlow handler within the user gesture.
+ const shortcuts=store.getState()['features/keyboard-shortcuts']?.shortcuts
+ const action=Array.from(shortcuts?.values?.()||[]).find(s=>s.helpDescription==='keyboardShortcuts.toggleScreensharing')
+ if(typeof action?.handler!=='function'){
+ screenHint.textContent=t('فرمان اشتراک صفحه آماده نیست. از آیکون بالا استفاده کنید.','Sharing command unavailable. Use the toolbar icon.')
+ return
  }
- const share=button(t('اشتراک صفحه','Share screen'),()=>{
- const target=screenControl()
- if(target&&target.getAttribute('aria-disabled')!=='true')target.click()
- else screenHint.textContent=t('اشتراک صفحه در این مرورگر یا با دسترسی فعلی فعال نیست.','Screen sharing is unavailable in this browser or for this role.')
- })
- function toolbarClick(e){
- const control=screenControl()
- if(control?.contains(e.target)&&panels[6].hidden)openPanel(6)
+ screenHint.textContent=t('هنوز صفحه‌ای به اشتراک گذاشته نشده','No screen is shared')
+ action.handler()
  }
- page.addEventListener('click',toolbarClick,true)
+ const share=button(t('اشتراک صفحه','Share screen'),toggleScreenShare)
  if(allowed('desktop'))screenBox.append(share)
  share.className='meet-share-action'
  for(const [label,accept] of [
@@ -430,8 +429,9 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  const desktop=desktops.find(tr=>tr.local)||desktops[0]
  const track=desktop?.jitsiTrack
  const source=track?.getOriginalStream?.()||desktop?.getOriginalStream?.()||track?.getStream?.()||null
- if(source!==screenStream||screen.meetTrack!==track){
- const started=(source||track)&&!screenStream
+ if((source||track||null)!==screenStream||screen.meetTrack!==track){
+ const started=(source||track)&&(!screenStream||desktop.local&&!screen.meetLocal)
+ screen.meetLocal=!!desktop?.local
  screen.meetTrack?.detach?.(screen)
  screen.meetTrack=track
  screenStream=source||track||null
@@ -452,29 +452,110 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  if(special)fit()
  }
  function closeContent(){
- disposed=true;clearInterval(timer);release();page.removeEventListener('click',toolbarClick,true)
+ disposed=true;clearInterval(timer);release()
  screen.meetTrack?.detach?.(screen);screen.srcObject=null;page.classList.remove('meet-special','meet-board')
- if(currentFile?.mine)rpc('stop',{key:currentFile.key}).catch(()=>{})
+ if(!changingRoom&&currentFile?.mine)rpc('stop',{key:currentFile.key}).catch(()=>{})
  }
+const groupApi=conf.getBreakoutRooms?.()
+ const groupForm=node('form','meet-group-form'),groupInput=node('input'),groupList=node('div','meet-group-list')
+ const groupNotice=node('small'),groupAuto=button(t('تقسیم خودکار','Auto assign'),()=>assignGroups())
+ groupNotice.setAttribute('role','status')
+ groupInput.placeholder=t('نام اتاق جدید','New room name');groupInput.maxLength=80
+ const create=node('button','',t('ساخت اتاق','Create room'))
+ create.type='submit';groupForm.append(groupInput,create)
+ groups.classList.add('meet-groups');groups.append(groupForm,groupAuto,groupNotice,groupList)
+ groups.onkeydown=groups.onkeyup=e=>e.stopPropagation()
+ let groupHash='',switching=false
+ const roomState=()=>store.getState()['features/breakout-rooms']||{}
+ const roomList=()=>Object.values(roomState().rooms||{}).sort((a,b)=>Number(!!b.isMainRoom)-Number(!!a.isMainRoom))
+ const canManage=()=>!!groupApi?.isSupported?.()&&!groupApi.isBreakoutRoom?.()&&store.getState()['features/base/participants']?.local?.role==='moderator'
+ const roomName=r=>r.isMainRoom?t('کلاس اصلی','Main room'):r.name||t('اتاق گروهی','Breakout room')
  function openGroups(){
  if(blocked(5))return
  if(mobile){activeMobile=5;render()}
- else{boxes[5]??=[22,5,44,88];place(5);panels[5].style.zIndex=z+=2}
- store.dispatch({type:'PARTICIPANTS_PANE_OPEN'})
+ else{boxes[5]??=slots()[5]||[20,6,47,84];place(5);panels[5].onpointerdown();save()}
+ groupHash='';updateGroups()
  }
- let hadGroups=false
- function dockGroups(){
- const pane=document.getElementById('participants-pane')
- if(!pane||!root.isConnected)return
- const b=groups.getBoundingClientRect()
- Object.assign(pane.style,{position:'fixed',inset:'auto',left:b.left+'px',top:b.top+'px',width:b.width+'px',height:b.height+'px',zIndex:panels[5].style.zIndex,visibility:panels[5].hidden?'hidden':'visible'})
+ async function changeGroup(method,...args){
+ if(!canManage())return
+ groupNotice.textContent=''
+ try{await groupApi[method](...args)}
+ catch{groupNotice.textContent=t('تغییر اتاق انجام نشد. دسترسی میزبان را بررسی کنید.','Room change failed. Check moderator privileges.')}
+ }
+ groupForm.onsubmit=e=>{
+ e.preventDefault()
+ const name=groupInput.value.trim()||t('اتاق ','Room ')+number(Math.max(1,roomList().length))
+ changeGroup('createBreakoutRoom',name);groupInput.value=''
+ }
+ function assignGroups(){
+ const rooms=roomList().filter(r=>!r.isMainRoom)
+ if(!rooms.length||!canManage())return
+ const members=Object.values(roomList().find(r=>r.isMainRoom)?.participants||{}).filter(p=>p.jid&&p.role!=='moderator'&&!p.isHidden)
+ if(!members.length){groupNotice.textContent=t('کاربری برای تقسیم در کلاس اصلی نیست.','No participants to assign.');return}
+ for(let i=members.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[members[i],members[j]]=[members[j],members[i]]}
+ members.forEach((p,i)=>changeGroup('sendParticipantToRoom',p.jid,rooms[i%rooms.length].jid))
+ }
+ async function enterGroup(r){
+ if(switching||!roomList().some(x=>x.id===r.id)||!r.isMainRoom&&roomState().joinRestricted&&store.getState()['features/base/participants']?.local?.role!=='moderator')return
+ const app=window.APP,state=store.getState(),tracks=state['features/base/tracks']||[]
+ const muted=kind=>!tracks.some(x=>x.local&&x.mediaType===kind&&!x.muted&&x.videoType!=='desktop')
+ const options={isBreakoutRoom:true,startWithAudioMuted:muted('audio'),startWithVideoMuted:muted('video')}
+ switching=true;changingRoom=true
+ try{
+ store.dispatch({type:'_RESET_BREAKOUT_ROOMS'})
+ await app.conference.leaveRoom(false,'switch_room')
+ app.API?.notifyConferenceLeft?.(app.conference.roomName)
+ await app.conference.joinRoom(r.id,options)
+ }catch{switching=false;changingRoom=false;groupNotice.textContent=t('ورود به اتاق انجام نشد','Could not join room')}
  }
  function updateGroups(){
- const pane=document.getElementById('participants-pane')
- if(pane&&!hadGroups&&panels[5].hidden&&!blocked(5))openGroups()
- if(!pane&&hadGroups){boxes[5]=null;panels[5].hidden=true;if(mobile&&activeMobile===5){activeMobile=1;render()}}
- hadGroups=!!pane
- if(pane)dockGroups()
+ if(panels[5].hidden)return
+ const rooms=roomList(),manage=canManage(),current=conf.getName?.(),settings=cfg.breakoutRooms||{}
+ const moderator=store.getState()['features/base/participants']?.local?.role==='moderator'
+ const signature=JSON.stringify([rooms,current,manage,moderator,roomState().joinRestricted,groupApi?.isSupported?.()])
+ if(groupHash===signature||groupList.querySelector('input:focus'))return
+ groupHash=signature
+ groupForm.hidden=!manage||!!settings.hideAddRoomButton
+ groupAuto.hidden=!manage||!!settings.hideAutoAssignButton||!rooms.some(r=>!r.isMainRoom)
+ groupNotice.textContent=!groupApi?.isSupported?.()?t('اتاق گروهی در دسترس نیست','Breakout rooms unavailable'):!rooms.length?t('هنوز اتاقی ساخته نشده','No rooms yet'):''
+ groupList.replaceChildren()
+ const main=rooms.find(x=>x.isMainRoom)
+ for(const r of rooms){
+ const card=node('section','meet-group'),line=node('div','meet-group-row'),members=Object.values(r.participants||{}).filter(p=>!p.isHidden)
+ const label=node('bdi','',roomName(r)+' · '+number(members.length))
+ line.append(label);card.append(line)
+ if(current===r.id)line.append(node('small','',t('اینجا هستید','Current room')))
+ else if(r.isMainRoom||!settings.hideJoinRoomButton&&(!roomState().joinRestricted||moderator))
+ line.append(button(t('ورود','Join'),()=>enterGroup(r)))
+ if(manage&&!r.isMainRoom){
+ const rename=button(t('تغییر نام','Rename'),()=>{
+ const edit=node('input');edit.value=r.name||'';edit.maxLength=80
+ const done=()=>{if(edit.value.trim())changeGroup('renameBreakoutRoom',r.jid,edit.value.trim());edit.replaceWith(label);rename.hidden=false}
+ edit.onkeydown=e=>{if(e.key==='Enter')edit.blur();if(e.key==='Escape'){edit.value='';edit.blur()}}
+ edit.onblur=done;rename.hidden=true;label.replaceWith(edit);edit.focus();edit.select()
+ })
+ if(typeof groupApi.renameBreakoutRoom==='function')line.append(rename)
+ const recall=()=>{if(main)members.forEach(p=>{if(p.jid)changeGroup('sendParticipantToRoom',p.jid,main.jid)})}
+ if(members.length&&main)line.append(button(t('بازگرداندن همه','Return all'),recall))
+ line.append(button(t('حذف','Remove'),()=>{
+ if(!confirm(t('این اتاق حذف شود؟','Remove this room?')))return
+ recall();changeGroup('removeBreakoutRoom',r.jid)
+ }))
+ }
+ for(const p of members){
+ const row=node('div','meet-group-row'),name=clean(p.displayName||p.userContext?.name)||t('شرکت‌کننده','Participant')
+ row.append(node('bdi','',name))
+ if(manage&&p.jid&&rooms.length>1&&p.jid!==conf.getLocalUserId?.()&&p.jid!==conf.room?.myroomjid){
+ const select=node('select');select.setAttribute('aria-label',t('انتقال ','Move ')+name)
+ select.add(new Option(t('انتقال به…','Move to…'),''))
+ for(const to of rooms)if(to.id!==r.id)select.add(new Option(roomName(to),to.jid))
+ select.onchange=()=>{if(select.value)changeGroup('sendParticipantToRoom',p.jid,select.value);select.value=''}
+ row.append(select)
+ }
+ card.append(row)
+ }
+ groupList.append(card)
+ }
  }
  const note=node('textarea')
  note.placeholder=t('یادداشت فقط روی این دستگاه…','Notes on this device…')
@@ -490,6 +571,32 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  const tabs=node('div','meet-tabs'),threads=node('select'),colors=node('select')
  const publicTab=button(t('عمومی','Public'),()=>switchTo(''))
  const privateTab=button('',()=>switchTo(nextUnread||lastThread||'*'))
+ const sentColors=new Map(),messageColors=new WeakMap(),pendingColors=[]
+ const colorEvent=window.JitsiMeetJS?.events?.conference?.ENDPOINT_MESSAGE_RECEIVED||'conference.endpoint_message_received'
+ function receiveColor(sender,data){
+ if(data?.type!=='meet.chat.color'||!palette.includes(data.color)||typeof data.id!=='string'||data.id.length>128||!sender?.getId?.())return
+ sentColors.set(sender.getId()+'|'+data.id,data.color)
+ if(sentColors.size>1500)sentColors.delete(sentColors.keys().next().value)
+ paint(true)
+ }
+ function rememberColor(m,local){
+ const own=m.participantId===local,key=m.participantId+'|'+m.messageId
+ if(messageColors.has(m))return
+ if(own){
+ const i=pendingColors.findIndex(p=>p.message===m.message&&p.to===(m.privateMessage?m.recipientId:''))
+ const chosen=i<0?colors.value:pendingColors.splice(i,1)[0].color
+ messageColors.set(m,chosen)
+ if(i>=0&&m.messageId&&(!m.privateMessage||m.recipientId)){
+ try{
+ const result=conf.sendEndpointMessage?.(m.privateMessage?m.recipientId:'',{type:'meet.chat.color',id:m.messageId,color:chosen})
+ result?.catch?.(()=>{})
+ }catch{}
+ }
+ }else{
+ const chosen=sentColors.get(key)||conf.getParticipantById?.(m.participantId)?.getProperty?.('meetChatColor')
+ if(palette.includes(chosen))messageColors.set(m,chosen)
+ }
+ }
  const palette=['#8ab4f8','#f28b82','#fdd663','#81c995','#c58af9','#ffb4df']
  colors.setAttribute('aria-label',t('رنگ پیام من','My message color'))
  colors.title=colors.getAttribute('aria-label')
@@ -503,6 +610,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  try{conf.setLocalParticipantProperty?.('meetChatColor',colors.value)}catch{}
  }
  publishColor()
+ conf.on?.(colorEvent,receiveColor)
  colors.onchange=()=>{prefs.color=colors.value;save();publishColor();paint(true)}
  threads.setAttribute('aria-label',t('مخاطب خصوصی','Private recipient'))
  threads.onchange=()=>switchTo(threads.value)
@@ -557,6 +665,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  try{
  const latest=store.getState(),c=latest['features/chat']
  if((c.privateMessageRecipient?.id||'')!==thread||!canSend(latest,peer)||thread&&latest['features/base/participants'].remote.get(thread)!==peer)return
+ pendingColors.push({message,to:thread,color:colors.value});if(pendingColors.length>40)pendingColors.shift()
  store.dispatch({type:'SEND_MESSAGE',message,ignorePrivacy:false})
  field.value='';drafts.delete(thread)
  }finally{store.dispatch({type:'SET_PRIVATE_MESSAGE_RECIPIENT',participant:undefined})}
@@ -584,6 +693,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  if(!own&&target===thread&&!panels[3].hidden&&!document.hidden&&!c.isOpen)seen.add(m)
  if(!own&&!seen.has(m))unread.set(target,(unread.get(target)||0)+1)
  }
+ rememberColor(m,local)
  if(target===thread)messages.push(m)
  }
  nextUnread=unread.keys().next().value
@@ -605,7 +715,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  if(thread==='*')stream.append(node('small','',count?t('از فهرست بالا پیام‌های خوانده‌نشده را باز کنید','Choose an unread conversation above'):t('پیام خصوصی خوانده‌نشده ندارید','No unread private messages')))
  for(const m of messages.slice(-150)){
  const row=node('div','meet-message'),own=m.participantId===local
- const color=own?colors.value:conf.getParticipantById?.(m.participantId)?.getProperty?.('meetChatColor')
+ const color=sentColors.get(m.participantId+'|'+m.messageId)||messageColors.get(m)
  row.style.setProperty('--sender',palette.includes(color)?color:palette[0])
  row.append(node('bdi','',known.get(m.participantId)||clean(m.displayName)),node('div','',m.message))
  stream.append(row)
@@ -721,6 +831,7 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  surveyRequest()
  const reset=button(t('بازنشانی چیدمان','Reset layout'),()=>{delete prefs[savedKey];menu.hidden=true;render()})
  const theme=button(t('تغییر تم','Switch theme'),()=>{prefs.light=!prefs.light;page.classList.toggle('meet-light',!!prefs.light);save();menu.hidden=true})
+ if(!blocked(0))menu.append(button(t('مدیریت کاربران','Manage users'),()=>{menu.hidden=true;store.dispatch({type:'PARTICIPANTS_PANE_OPEN'})}))
  menu.append(advanced,node('strong','meet-menu-label',t('چیدمان و ظاهر','Layout and theme')),reset,theme)
  const outside=e=>{if(!docMenu.contains(e.target)&&e.target!==docButton)docMenu.hidden=true;if(!head.contains(e.target))menu.hidden=true;if(!context.contains(e.target))context.hidden=true}
  document.addEventListener('pointerdown',outside)
@@ -728,7 +839,7 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  const b=boxes[k],p=panels[k]
  p.hidden=!b||blocked(k)
  if(b)for(const [i,key] of ['left','top','width','height'].entries())p.style[key]=b[i]+'%'
- if(k===1||k===7)fit();if(k===5)dockGroups();if((k===3||k===8)&&store.getState()['features/chat']?.isOpen)dock()
+ if(k===1||k===7)fit();if((k===3||k===8)&&store.getState()['features/chat']?.isOpen)dock()
  }
  function dock(){
  const panel=document.getElementById('sideToolbarContainer')
@@ -739,7 +850,6 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  Object.assign(panel.style,{position:'fixed',left:b.left+'px',top:b.top+'px',width:b.width+'px',height:b.height+'px',zIndex:140})
  }
  function fit(){
- dockGroups()
  document.querySelectorAll('.meet-dropdown').forEach(alignPanel)
  if(store.getState()['features/chat']?.isOpen)dock()
  page.style.setProperty('--controls-start',(en?head.clientWidth-picker.offsetLeft:picker.offsetLeft+picker.offsetWidth)+10+'px')
@@ -768,8 +878,6 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  boxes=mobile?names.map((_,k)=>k===activeMobile?[0,0,100,100]:null):structuredClone(prefs[savedKey]||presets[picker.selectedIndex])
  if(!mobile){
  if(!written&&!store.getState()['features/chat']?.isOpen)boxes[8]=null
- if(!document.getElementById('participants-pane'))boxes[5]=null
- else boxes[5]??=[22,5,44,88]
  }
  panels.forEach((p,k)=>{p.style.zIndex=k===1?'2':'4';place(k)})
  if(!mobile)save()
@@ -863,6 +971,7 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  }
  return {refresh,destroy(){
  if(mergedButtons&&store.getState()['features/toolbox']?.toolbarButtons===mergedButtons)store.dispatch({type:'SET_TOOLBAR_BUTTONS',toolbarButtons:originalButtons})
+ conf.off?.(colorEvent,receiveColor)
  clearInterval(pollTimer);closeContent();portals.disconnect();menuResize.disconnect()
  for(const event of triggers)document.removeEventListener(event,remember,true)
  observer.disconnect();document.removeEventListener('pointerdown',outside)
@@ -870,7 +979,7 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  root.remove();page.classList.remove('meet-live','meet-light')
  }}
 }
-let mounted,previous,unsubscribe,frame
+let mounted,previous,unsubscribe,frame,changingRoom=false
 function sync(){
  const store=window.APP?.store
  if(!store?.getState)return
@@ -891,13 +1000,13 @@ function sync(){
  }
  if(previous&&previous!==conf){
  mounted?.destroy();mounted=null
- if(!conf&&state['features/base/conference']?.leaving){sessionStorage.removeItem('meet.class.'+id)}
+ if(!conf&&!changingRoom&&state['features/base/conference']?.leaving){sessionStorage.removeItem('meet.class.'+id)}
  previous=null
  }
  if(!page||!conf||!page.querySelector('#videospace'))return
  if(!page.querySelector('.meet-room')){
  mounted?.destroy()
- mounted=workspace(page,store,conf)
+ changingRoom=false;mounted=workspace(page,store,conf)
  previous=conf
  }
  page.classList.add('meet-live')
