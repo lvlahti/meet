@@ -207,3 +207,32 @@
 .meet-room .meet-responses p{background:var(--hover);padding:8px;border-radius:8px;white-space:pre-wrap}
 .meet-room .meet-survey small:empty,.meet-responses:empty{display:none}
 .meet-room .meet-survey>small{padding:8px 0;color:var(--accent)}
+
+/* The header owns the single menu trigger. Preserve the upstream menu and all plugin actions. */
+.meet-live #new-toolbox .context-menu:has(.toolbox-button[aria-expanded]):not(:has(.hangup-menu-button)),
+.meet-live #new-toolbox .meet-overflow-trigger{position:absolute!important;left:0!important;top:0!important;width:1px!important;height:1px!important;opacity:0!important;pointer-events:none!important;overflow:hidden}
+.meet-live #new-toolbox .meet-overflow-trigger *{pointer-events:none!important}
+.meet-room .meet-menu .meet-advanced{border-top:1px solid var(--line);color:var(--accent);font-weight:600!important}
+.meet-room .meet-survey{display:flex;flex-direction:column;gap:10px;padding:0;min-height:0}
+.meet-room .meet-survey>.meet-tabs{display:flex;flex:none;padding:5px 10px}
+.meet-room .meet-survey>.meet-poll-slot{flex:1;min-height:0}
+.meet-room .meet-survey>div:not(.meet-tabs,.meet-poll-slot){padding:0 14px 12px}
+.meet-room .meet-survey>small{padding:0 14px 10px}
+.meet-session #sideToolbarContainer.meet-polls-only .chat-header,
+.meet-session #sideToolbarContainer.meet-polls-only [role=tablist]{display:none!important}
+.meet-session #sideToolbarContainer.meet-polls-only{min-height:0!important;overflow:auto;box-sizing:border-box;transform:none!important}
+.meet-session #sideToolbarContainer.meet-polls-only #polls-tab-panel{height:100%!important;min-height:0!important}
+#videoconference_page.meet-board #videospace{
+ inset:var(--board-y) auto auto var(--board-x)!important;transform:none!important;
+ width:var(--board-w)!important;height:var(--board-h)!important;overflow:hidden!important;
+ min-width:0!important;min-height:0!important;background:white!important;isolation:isolate
+}
+.meet-board #videospace div:has(.whiteboard-container),
+.meet-board #videospace .whiteboard-container,
+.meet-board #videospace .excalidraw-wrapper{
+ position:absolute!important;inset:0!important;transform:none!important;margin:0!important;padding:0!important;
+ width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;
+ min-width:0!important;min-height:0!important;box-sizing:border-box!important;pointer-events:auto!important
+}
+.meet-board #videospace .whiteboard-container:has(.excalidraw-wrapper){display:block!important;z-index:100!important;background:white}
+.meet-board #videospace .excalidraw-wrapper>.excalidraw{width:100%!important;height:100%!important}
