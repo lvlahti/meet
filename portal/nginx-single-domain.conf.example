@@ -1,0 +1,29 @@
+# Include inside the HTTPS server for meet.lvlahti.ir, replacing its old
+# location / only AFTER Jitsi web is running on 127.0.0.1:13101.
+# Keep existing Certbot TLS directives. Run nginx -t before reload.
+location ~ ^/(?:admin/?|class/[a-f0-9]+|demo|options\.js|Vazirmatn\.woff2|info|login|join|logout|list|save)?$ {
+    proxy_pass http://127.0.0.1:13100;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+
+# Jitsi web serves room URLs, external_api.js, BOSH and WebSockets.
+location / {
+    proxy_pass http://127.0.0.1:13101;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Upgrade $http_upgrade;
+    set $meet_connection close;
+    if ($http_upgrade != "") { set $meet_connection upgrade; }
+    proxy_set_header Connection $meet_connection;
+    proxy_set_header Cookie "";
+    proxy_read_timeout 3600s;
+    proxy_buffering off;
+    access_log off;
+}
