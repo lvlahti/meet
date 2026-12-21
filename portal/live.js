@@ -93,7 +93,7 @@ function workspace(page,store,conf){
  menu.hidden=true
  const more=button('•••',()=>{
  menu.hidden=!menu.hidden
- for(const item of menu.querySelectorAll('[data-panel]'))item.setAttribute('aria-pressed',String(!panels[Number(item.dataset.panel)].hidden))
+ for(const item of menu.querySelectorAll('[data-panel]'))item.setAttribute('aria-pressed',String(item.dataset.panel==='5'?groupMode&&!panels[0].hidden:!panels[Number(item.dataset.panel)].hidden))
  })
  more.title=t('اضافه کردن محتوا','Add content')
  more.setAttribute('aria-label',more.title)
@@ -510,18 +510,55 @@ const groupApi=conf.getBreakoutRooms?.()
  groupInput.placeholder=t('نام اتاق جدید','New room name');groupInput.maxLength=80
  const create=node('button','',t('ساخت اتاق','Create room'))
  create.type='submit';groupForm.append(groupInput,create)
+ panels[0].insertBefore(groups,people)
+ groups.hidden=true
+ panels[5].hidden=true
+ const peopleTitle=panels[0].querySelector('.meet-h b')
+ const backToUsers=button(t('کاربران','Users'),()=>{setGroupMode(false);refresh(store.getState())})
+ panels[0].firstChild.insertBefore(backToUsers,peopleTitle.nextSibling)
+ backToUsers.hidden=true
+ let groupMode=false,hadRooms=false,dragging=null
+ const userRows=new Map()
+ function setGroupMode(on){
+ groupMode=on;people.hidden=on;groups.hidden=!on;backToUsers.hidden=!on
+ peopleTitle.textContent=names[on?5:0]
+ prevRoster='';groupHash='';finishDrag()
+ }
+ function finishDrag(){
+ dragging=null
+ for(const el of groups.querySelectorAll('.meet-drop,.meet-drag'))el.classList.remove('meet-drop','meet-drag')
+ }
+ function moveUser(from,jid,destination){
+ const rooms=roomList(),source=rooms.find(r=>r.id===from),target=rooms.find(r=>r.jid===destination)
+ if(!canManage()||!target||!source||source===target||!jid||jid===conf.room?.myroomjid)return
+ const person=Object.values(source.participants||{}).find(x=>x.jid===jid&&!x.isHidden)
+ if(!person)return
+ changeGroup('sendParticipantToRoom',jid,destination)
+ }
+ function dropZone(card,room){
+ const accepts=()=>dragging&&dragging.from!==room.id&&room.jid&&canManage()
+ card.ondragover=e=>{
+ if(!accepts())return
+ e.preventDefault();e.dataTransfer.dropEffect='move';card.classList.add('meet-drop')
+ }
+ card.ondragleave=e=>{if(!card.contains(e.relatedTarget))card.classList.remove('meet-drop')}
+ card.ondrop=e=>{
+ if(!accepts())return
+ e.preventDefault()
+ const {from,jid}=dragging;finishDrag();moveUser(from,jid,room.jid)
+ }
+ }
  groups.classList.add('meet-groups');groups.append(groupForm,groupAuto,groupNotice,groupList)
  groups.onkeydown=groups.onkeyup=e=>e.stopPropagation()
  let groupHash='',switching=false
  const roomState=()=>store.getState()['features/breakout-rooms']||{}
- const roomList=()=>Object.values(roomState().rooms||{}).sort((a,b)=>Number(!!b.isMainRoom)-Number(!!a.isMainRoom))
- const canManage=()=>!!groupApi?.isSupported?.()&&!groupApi.isBreakoutRoom?.()&&store.getState()['features/base/participants']?.local?.role==='moderator'
+ const compareNames=(a,b)=>String(a||'').localeCompare(String(b||''),'fa',{numeric:true})
+ const roomList=()=>Object.values(roomState().rooms||{}).sort((a,b)=>Number(!!b.isMainRoom)-Number(!!a.isMainRoom)||compareNames(a.name,b.name)||compareNames(a.id,b.id))
+ const canManage=()=>isHost()&&!!groupApi?.isSupported?.()&&!groupApi.isBreakoutRoom?.()
  const roomName=r=>r.isMainRoom?t('کلاس اصلی','Main room'):r.name||t('اتاق گروهی','Breakout room')
  function openGroups(){
  if(blocked(5))return
- if(mobile){activeMobile=5;render()}
- else{boxes[5]??=slots()[5]||[20,6,47,84];place(5);panels[5].onpointerdown();save()}
- groupHash='';updateGroups()
+ openPanel(0);setGroupMode(true);refresh(store.getState())
  }
  async function changeGroup(method,...args){
  if(!canManage())return
@@ -556,10 +593,10 @@ const groupApi=conf.getBreakoutRooms?.()
  }catch{switching=false;changingRoom=false;groupNotice.textContent=t('ورود به اتاق انجام نشد','Could not join room')}
  }
  function updateGroups(){
- if(panels[5].hidden)return
+ if(!groupMode||panels[0].hidden||dragging)return
  const rooms=roomList(),manage=canManage(),current=conf.getName?.(),settings=cfg.breakoutRooms||{}
  const moderator=store.getState()['features/base/participants']?.local?.role==='moderator'
- const signature=JSON.stringify([rooms,current,manage,moderator,roomState().joinRestricted,groupApi?.isSupported?.()])
+ const signature=JSON.stringify([prevRoster,rooms,current,manage,moderator,roomState().joinRestricted,groupApi?.isSupported?.()])
  if(groupHash===signature||groupList.querySelector('input:focus'))return
  groupHash=signature
  groupForm.hidden=!manage||!!settings.hideAddRoomButton
@@ -567,10 +604,12 @@ const groupApi=conf.getBreakoutRooms?.()
  groupNotice.textContent=!groupApi?.isSupported?.()?t('اتاق گروهی در دسترس نیست','Breakout rooms unavailable'):!rooms.length?t('هنوز اتاقی ساخته نشده','No rooms yet'):''
  groupList.replaceChildren()
  const main=rooms.find(x=>x.isMainRoom)
+ if(!rooms.length)groupList.append(...userRows.values())
  for(const r of rooms){
- const card=node('section','meet-group'),line=node('div','meet-group-row'),members=Object.values(r.participants||{}).filter(p=>!p.isHidden)
+ const card=node('section','meet-group'),line=node('div','meet-group-row'),members=Object.values(r.participants||{}).filter(p=>!p.isHidden).sort((a,b)=>compareNames(a.displayName,b.displayName)||compareNames(a.jid,b.jid))
  const label=node('bdi','',roomName(r)+' · '+number(members.length))
  line.append(label);card.append(line)
+ if(manage)dropZone(card,r)
  if(current===r.id)line.append(node('small','',t('اینجا هستید','Current room')))
  else if(r.isMainRoom||!settings.hideJoinRoomButton&&(!roomState().joinRestricted||moderator))
  line.append(button(t('ورود','Join'),()=>enterGroup(r)))
@@ -590,13 +629,25 @@ const groupApi=conf.getBreakoutRooms?.()
  }))
  }
  for(const p of members){
- const row=node('div','meet-group-row'),name=clean(p.displayName||p.userContext?.name)||t('شرکت‌کننده','Participant')
- row.append(node('bdi','',name))
- if(manage&&p.jid&&rooms.length>1&&p.jid!==conf.getLocalUserId?.()&&p.jid!==conf.room?.myroomjid){
+ const pid=p.jid?.split('/').pop()||p.id
+ const local=p.jid&&p.jid===conf.room?.myroomjid
+ const person=roster.find(x=>local?x.local:x.id===pid||x.id===p.id||p.userContext?.id&&member(x)===p.userContext.id)
+ const name=person?who(person):clean(p.displayName||p.userContext?.name)||t('شرکت‌کننده','Participant')
+ const row=node('div','meet-group-row'),user=userRows.get(person?.id)||node('div','meet-user')
+ if(!user.childElementCount)user.append(avatar(node('i')),node('bdi','',name))
+ row.append(user)
+ if(manage&&p.jid&&rooms.length>1&&!local&&!person?.local&&pid!==conf.getLocalUserId?.()){
+ row.draggable=true
+ row.ondragstart=e=>{
+ if(!canManage()||e.target.closest('select,button,input')){e.preventDefault();return}
+ dragging={from:r.id,jid:p.jid}
+ e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',name);row.classList.add('meet-drag')
+ }
+ row.ondragend=finishDrag
  const select=node('select');select.setAttribute('aria-label',t('انتقال ','Move ')+name)
- select.add(new Option(t('انتقال به…','Move to…'),''))
+ select.add(new Option(t('انتقال','Move'),''))
  for(const to of rooms)if(to.id!==r.id)select.add(new Option(roomName(to),to.jid))
- select.onchange=()=>{if(select.value)changeGroup('sendParticipantToRoom',p.jid,select.value);select.value=''}
+ select.onchange=()=>{if(select.value)moveUser(r.id,p.jid,select.value);select.value=''}
  row.append(select)
  }
  card.append(row)
@@ -614,7 +665,7 @@ const groupApi=conf.getBreakoutRooms?.()
  const r=profile(p)?.role||(p.local?ticket.role:p.userContext?.classRole)
  return r==='host'||!r&&p.role==='moderator'?0:r==='presenter'?1:2
  }
- const avatar=(el,p)=>{el.className='meet-avatar'+(role(p)===0?' host':'');el.setAttribute('aria-hidden','true');return el}
+ const avatar=(el,p)=>{el.className='meet-avatar';el.setAttribute('aria-hidden','true');return el}
  const tabs=node('div','meet-tabs'),threads=node('select'),colors=node('select')
  const publicTab=button(t('عمومی','Public'),()=>switchTo(''))
  const privateTab=button('',()=>switchTo(nextUnread||lastThread||'*'))
@@ -1008,6 +1059,7 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  document.addEventListener('pointerdown',outside)
  function place(k){
  const b=boxes[k],p=panels[k]
+ if(k===5){p.hidden=true;return}
  p.hidden=!b||blocked(k)
  if(b)for(const [i,key] of ['left','top','width','height'].entries())p.style[key]=b[i]+'%'
  if(k===1||k===7)fit();if((k===3||k===8)&&store.getState()['features/chat']?.isOpen)dock()
@@ -1087,16 +1139,10 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  end.hidden=!mayEnd()
  const participants=state['features/base/participants']||{}
  const all=[participants.local,...(participants.remote?.values?.()||[])].filter(p=>p&&!p.fakeParticipant)
- const byId=new Map(all.map(p=>[p.id,p]))
- const active=byId.get(state['features/large-video']?.participantId)
- page.querySelector('#dominantSpeakerAvatarContainer')?.classList.toggle('meet-host',!!active&&role(active)===0)
- for(const icon of page.querySelectorAll('.avatar-container')){
- const tile=icon.closest('[id^="participant_"],[id^="localVideoContainer"]')
- const user=tile?.id.startsWith('localVideoContainer')?participants.local:byId.get(tile?.id.split('_')[1])
- icon.classList.toggle('meet-host',!!user&&role(user)===0)
- }
  const tracks=state['features/base/tracks']||[]
- enforce(state,all,tracks);updateGroups();refreshContent(state,tracks)
+ const hasRooms=roomList().some(r=>!r.isMainRoom)
+ if(hasRooms!==hadRooms){hadRooms=hasRooms;setGroupMode(hasRooms)}
+ enforce(state,all,tracks);refreshContent(state,tracks)
  roster=all
  for(const p of all)known.set(p.id,who(p))
  const mod=state['features/av-moderation']||{}
@@ -1105,9 +1151,9 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  (ticket.access||!mod.audioModerationEnabled||p.role==='moderator'||(p.local?mod.audioUnmuteApproved:mod.audioWhitelist?.[p.id]))?'muted':''
  const hash=JSON.stringify(all.map(p=>[p.id,who(p),role(p),p.raisedHandTimestamp,profile(p)?.screenRequested,micState(p),canSend(state,p),conf.getParticipantById?.(p.id)?.getProperty?.('meetChatColor')]))
  if(hash!==prevRoster){
- prevRoster=hash;people.replaceChildren();microphones.clear()
+ prevRoster=hash;people.replaceChildren();microphones.clear();userRows.clear()
  ;[t('میزبان','Hosts'),t('ارائه‌دهنده','Presenters'),t('شرکت‌کننده','Participants')].forEach((label,index)=>{
- const list=all.filter(p=>role(p)===index)
+ const list=all.filter(p=>role(p)===index).sort((a,b)=>who(a).localeCompare(who(b),'fa')||String(a.id).localeCompare(String(b.id)))
  if(!list.length)return
  people.append(node('small','',label+' · '+number(list.length)))
  for(const p of list){
@@ -1133,10 +1179,11 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  if(p.raisedHandTimestamp)status.append(statusIcon('hand',t('دست بالا','Hand raised'),'<path d="M7 13V5a1.5 1.5 0 0 1 3 0v6V3a1.5 1.5 0 0 1 3 0v8-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v9a7 7 0 0 1-12 5l-5-7q0-3 3-2z"/>'))
  if(isHost()&&profile(p)?.screenRequested)status.append(statusIcon('hand',t('درخواست اشتراک صفحه','Screen sharing requested'),'<rect x="2" y="3" width="20" height="15" rx="2"/><path d="M8 21h8M12 14V7m-4 4 4-4 4 4"/>'))
  if(status.childElementCount)row.append(status)
- people.append(row)
+ userRows.set(p.id,row);people.append(row)
  }
  })
  }
+ updateGroups()
  const c=state['features/chat']
  if(c?.isOpen&&c.focusedTab==='polls-tab'&&!blocked(8)){
  requestedPoll=true
