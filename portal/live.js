@@ -92,6 +92,7 @@ function workspace(page,store,conf){
  if(picker.selectedIndex<0)picker.selectedIndex=0
  menu.hidden=true
  const more=button('•••',()=>{
+ if(more.hidden||(!host&&!presenting))return
  reactionList.hidden=soundMenu.hidden=classMenu.hidden=deviceMenu.hidden=true
  menu.hidden=!menu.hidden
  menu.style.left=Math.max(4,Math.min(head.clientWidth-menu.offsetWidth-4,more.offsetLeft-8))+'px'
@@ -236,7 +237,7 @@ function workspace(page,store,conf){
  if(k===1&&media?.pause&&!media.paused)media.pause()
  if(boxes[k])slots()[k]=boxes[k].slice()
  if(zoom===k)maximize(-1);boxes[k]=null;place(k);save();publishLayout()
- if(panels.every(p=>p.hidden))menu.hidden=false
+ if(host&&panels.every(p=>p.hidden))menu.hidden=false
  }
  const panels=names.map((name,k)=>{
  const a=node('section','meet-panel'),h=node('div','meet-h'),body=node('div','meet-body')
@@ -260,6 +261,7 @@ function workspace(page,store,conf){
  h.append(focus,close)
  if(!blocked(k)){
  const add=button(name,()=>{
+ if(!host&&!canPresent(k))return
  openPanel(k)
  if(k===1&&mine('documents'))pickFile()
  if(k===7)startBoard()
@@ -1011,6 +1013,7 @@ const rightsNames={audio:t('میکروفون','Microphone'),video:t('دوربی�
  const changes=Object.keys(rightsNames).filter(k=>old.rights[k]!==self.rights[k])
  if(changes.length)notice(changes.map(k=>rightsNames[k]+(self.rights[k]?t(' فعال شد',' enabled'):t(' غیرفعال شد',' disabled'))).join(' · '))
  }
+ if(!host&&presenting===(self.role!=='participant')&&(!old||['desktop','board','documents'].some(k=>old.rights[k]!==self.rights[k])))rebuildMenus()
  if(presenting!==(self.role!=='participant')){
  presenting=self.role!=='participant';rebuildMenus();lastPoll='';lastCount=-1;pollDraft=false;pollBody.replaceChildren();surveyRequest()
  }
@@ -1774,6 +1777,10 @@ const face='<circle cx="12" cy="12" r="10"/>'
  }
 
  const controlsByIndex=new Map([...menu.querySelectorAll('[data-panel]')].map(b=>[Number(b.dataset.panel),b]))
+ const presentationTools=new Map([[6,'desktop'],[1,'documents'],[7,'board']])
+ function canPresent(k){
+ return presenting&&presentationTools.has(k)&&mine(presentationTools.get(k))&&(k===1||allowed(k===6?'desktop':'whiteboard'))
+ }
  const extraActions=[...menu.children].filter(b=>!b.hasAttribute('data-panel')&&!b.matches('strong:first-child'))
  function rebuildMenus(){
  classMenu.replaceChildren()
@@ -1793,10 +1800,23 @@ const face='<circle cx="12" cy="12" r="10"/>'
  }
  add(t('تنظیمات','Preferences'),nativePreferences)
  add(t('تنظیم بلندگو و میکروفون','Speaker & microphone setup'),()=>openDevices('audio',micArrow))
+ if(!host){
+ add(theme.textContent,()=>theme.click())
+ if(allowed('desktop')&&(!presenting||!mine('desktop')))add(mine('desktop')?names[6]:t('درخواست اشتراک صفحه','Request screen sharing'),toggleScreenShare)
+ if(!presenting&&mine('documents'))add(names[1],pickFile)
+ if(!presenting&&mine('board'))add(names[7],startBoard)
+ for(const key of ['files','links','qa','note'])add(labels[key],()=>resourcesView(key))
+ }
  add(labels.info,()=>resourcesView('info'))
  add(t('خروج از اتاق','Exit room'),()=>{if(confirm(t('فقط خودتان از کلاس خارج می‌شوید. ادامه می‌دهید؟','Leave the class without ending it for others?')))window.APP.conference.hangup()})
  const controls=controlsByIndex
  menu.replaceChildren()
+ if(!host){
+ menu.hidden=true
+ for(const k of presentationTools.keys())if(canPresent(k)&&controls.has(k))menu.append(controls.get(k))
+ more.hidden=!menu.childElementCount
+ return
+ }
  function section(label,children){
  const group=node('details'),summary=node('summary','',label)
  group.append(summary,...children.filter(Boolean));menu.append(group)
