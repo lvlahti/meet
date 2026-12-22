@@ -223,16 +223,24 @@ function workspace(page,store,conf){
  let boxes=[],z=5,savedKey=''
  const save=()=>{if(editable())prefs[savedKey]=boxes;prefs.mode=picker.selectedIndex;try{localStorage.setItem(cacheKey,JSON.stringify(prefs))}catch{}}
  let nativeSlot=7,previousSpecial=false
+ const temporaryPanels=new Map()
+ function clearTemporary(k){
+ if(temporaryPanels.delete(k))place(k)
+ }
  const slots=()=>prefs['positions-'+savedKey]??={}
  function openPanel(k){
  if(blocked(k))return
  menu.hidden=true
  if(k===5)return openGroups()
+ const defaults={0:[72,0,28,55],1:[0,0,68,74],3:[58,32,42,68],6:[6,7,64,75],7:[10,8,68,82],8:[20,12,35,70]}
  if(!editable()){
- if(!boxes[k]&&zoom===-1)maximize(k)
+ // Media may arrive before the host's layout. Keep local zoom independent.
+ if(!boxes[k]&&!temporaryPanels.has(k)){
+ temporaryPanels.set(k,defaults[k]||[5,6,44,56])
+ place(k)
+ }
  return
  }
- const defaults={1:[0,0,68,74],6:[6,7,64,75],7:[10,8,68,82],8:[20,12,35,70]}
  boxes[k]??=slots()[k]||defaults[k]||[5,6,44,56]
  place(k);panels[k].onpointerdown();save();publishLayout()
  }
@@ -651,7 +659,8 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  if(browsing(doc))privatePage??=doc.page
  if(doc&&doc.key!==currentFile?.key){scale=1;mode='fit';personalZoom=false;lastView='';tools.value='point';tools.onchange()}
  if(currentFile?.free&&!doc?.free){personalZoom=false;lastView=''}
- if(doc&&doc.key!==currentFile?.key&&editable()&&!boxes[1])openPanel(1)
+ if(doc&&doc.key!==currentFile?.key&&!boxes[1])openPanel(1)
+ if(!doc&&!(previousSpecial&&nativeSlot===1))clearTemporary(1)
  currentFile=doc
  if(!doc){release();updateStage();return}
  const shown=privatePage||doc.page
@@ -794,7 +803,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  // A remote source can be announced before the bridge forwards its first frame.
  // Preserve Jitsi's other receiver choices while the classroom shows that source.
  const originalConstraints=conf.setReceiverConstraints
- let nativeConstraints,wantedDesktop='',lastShareKey='',shareFallback=false
+ let nativeConstraints,wantedDesktop='',lastShareKey=''
  function receiveVideo(value){
  nativeConstraints=value
  const name=wantedDesktop
@@ -860,16 +869,17 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  if(track?.attach){try{track.attach(screen)}catch{sharingError=t('نمایش تصویر ممکن نشد','Screen preview failed')}}
  if(!screen.srcObject&&source)screen.srcObject=source
  updateStage()
- if(started){
- if(editable())openPanel(6)
- else if(!boxes[6]){shareFallback=true;place(6)}
- }else if(!key&&shareFallback){shareFallback=false;place(6)}
+ if(started)openPanel(6)
+ else if(!key)clearTemporary(6)
  }
  if(screenStream&&screen.paused&&screen.srcObject&&!screen.hidden)screen.play().catch(()=>{})
  showShare()
  const special=state['features/whiteboard']?.isOpen||state['features/etherpad']?.editing||!!state['features/shared-video']?.videoUrl
- nativeSlot=state['features/whiteboard']?.isOpen?7:1
- if(special&&!previousSpecial&&panels[nativeSlot].hidden)openPanel(nativeSlot)
+ const nextSlot=state['features/whiteboard']?.isOpen?7:1
+ const changed=nextSlot!==nativeSlot
+ if(previousSpecial&&(!special||changed)&&(nativeSlot!==1||!currentFile))clearTemporary(nativeSlot)
+ nativeSlot=nextSlot
+ if(special&&(!previousSpecial||changed)&&!boxes[nativeSlot])openPanel(nativeSlot)
  previousSpecial=!!special
  page.classList.toggle('meet-special',!!special&&!panels[nativeSlot].hidden)
  if(special)fit()
@@ -1159,7 +1169,7 @@ const groupForm=node('form','meet-group-form'),groupInput=node('input'),groupLis
  }
  function showChat(target){
  if(blocked(3))return
- if(!host){if(panels[3].hidden)maximize(3)}
+ if(!host){if(panels[3].hidden)openPanel(3)}
  else{boxes[3]??=[58,32,42,68];place(3);panels[3].style.zIndex=z+=2}
  switchTo(target);field.focus()
  }
@@ -1537,9 +1547,9 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  document.addEventListener('pointerdown',outside)
  function place(k){
  const p=panels[k]
- if(k===6&&boxes[k])shareFallback=false
- const b=boxes[k]||(k===6&&shareFallback?[6,7,64,75]:null)
- if(k===6&&shareFallback)p.style.zIndex=String(z+1)
+ if(boxes[k])temporaryPanels.delete(k)
+ const b=boxes[k]||temporaryPanels.get(k)
+ if(temporaryPanels.has(k))p.style.zIndex=String(z+1)
  if(k===5){p.hidden=true;return}
  p.hidden=(zoom>=0?k!==zoom:!b)||blocked(k)
  if(b)for(const [i,key] of ['left','top','width','height'].entries())p.style[key]=b[i]+'%'
@@ -2417,7 +2427,7 @@ const face='<circle cx="12" cy="12" r="10"/>'
  }else{
  if(requestedPoll){
  requestedPoll=false
- if(!panels[8].hidden&&!written){boxes[8]=null;place(8);save()}
+ if(!written){temporaryPanels.delete(8);boxes[8]=null;place(8);save()}
  }
  if(c?.isOpen&&!c.isLobbyChatActive&&!blocked(3)){
  if(c.privateMessageRecipient||!c.focusedTab||c.focusedTab==='chat-tab'){
