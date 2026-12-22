@@ -137,7 +137,7 @@ export async function content(req,res,read,send){
  if(cmd==='status'){
  if(!f||f.until<Date.now())return send(null)
  if(mine)f.until=Date.now()+90000
- return send({key:f.key,mine,docs:f.docs,free:!!f.free,scroll:f.scroll||0,marks:f.marks?.[f.page]||[],name:f.name,type:f.type,page:f.page,pages:f.pages,playing:f.playing,
+ return send({key:f.key,mine,docs:f.docs,free:!!f.free,view:f.view??1,scroll:f.scroll||0,marks:f.marks?.[f.page]||[],name:f.name,type:f.type,page:f.page,pages:f.pages,playing:f.playing,
  time:f.time+(f.playing?(Date.now()-f.at)/1000:0)})
  }
  if(cmd==='view'){
@@ -190,14 +190,18 @@ export async function content(req,res,read,send){
  if(f.docs){
   if(args.onPage!==undefined&&args.onPage!==f.page)fail(409)
   if(typeof args.free==='boolean')f.free=args.free
+  if(args.view==='width'||Number.isFinite(args.view)&&args.view>=.25&&args.view<=5)f.view=args.view
   if(Number.isFinite(args.scroll))f.scroll=Math.max(0,Math.min(1,args.scroll))
   if(args.clear&&f.marks)delete f.marks[f.page]
+  if(args.undo)f.marks?.[f.page]?.pop()
   if(args.mark){
-   const {x,y,text}=args.mark
+   const {x,y,text,shape,points}=args.mark
    if(![x,y].every(v=>Number.isFinite(v)&&v>=0&&v<=1)||typeof text!=='string'||text.length>160)fail(400)
+   if(shape!==undefined&&(!['line','rect','ellipse','pen'].includes(shape)||!Array.isArray(points)||
+     points.length<2||points.length>200||points.length%2||!points.every(v=>Number.isFinite(v)&&v>=0&&v<=1)))fail(400)
    f.marks??={}
    const marks=f.marks[f.page]??=[]
-   marks.push({x,y,text})
+   marks.push(shape?{x,y,text:'',shape,points}:{x,y,text})
    if(marks.length>40)marks.shift()
   }
  }

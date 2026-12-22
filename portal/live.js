@@ -346,7 +346,90 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  const manages=doc=>!!doc&&(doc.mine||host&&doc.docs)
  const browsing=doc=>doc?.docs&&doc.free&&!manages(doc)
  const free=button('',()=>control({free:!currentFile.free}))
- const annotate=button(t('یادداشت','Text'),()=>annotate.setAttribute('aria-pressed',String(annotate.getAttribute('aria-pressed')!=='true')))
+ let scale=1,mode='fit',drawing=null,personalZoom=false,lastView=''
+ const toolbar=node('div','meet-doc-tools'),tools=node('select'),volume=node('input')
+ for(const [value,label] of [['point',t('نشانگر','Pointer')],['text',t('متن','Text')],['pen',t('قلم','Pen')],['line',t('خط','Line')],['rect',t('مستطیل','Rectangle')],['ellipse',t('دایره','Ellipse')]])tools.add(new Option(label,value))
+ tools.setAttribute('aria-label',t('ابزار رسم','Drawing tool'))
+ tools.onchange=()=>paper.classList.toggle('drawing',tools.value!=='point')
+ const undo=button('↶',()=>control({onPage:currentFile.page,undo:true}))
+ undo.title=t('برگرداندن آخرین تغییر','Undo last annotation')
+ const minus=button('−',()=>resizeDoc(scale/1.25)),plus=button('+',()=>resizeDoc(scale*1.25))
+ const fitPage=button('100%',()=>resizeDoc(1)),widthMode=button('↔',()=>resizeDoc(1,'width'))
+ const follow=button(t('دنبال کردن','Follow'),()=>{personalZoom=false;lastView='';applyView(currentFile)})
+ minus.title=t('کوچک‌نمایی','Zoom out');plus.title=t('بزرگ‌نمایی','Zoom in')
+ fitPage.title=t('جا دادن کل صفحه','Fit page');widthMode.title=t('اندازهٔ عرض پنل','Fit width')
+ for(const b of [minus,plus,fitPage,widthMode,undo])b.setAttribute('aria-label',b.title)
+ volume.type='range';volume.min=0;volume.max=100;volume.value=100
+ volume.title=t('بلندی صدا','Volume');volume.setAttribute('aria-label',volume.title)
+ volume.oninput=()=>{if(media){media.muted=false;media.volume=Number(volume.value)/100}}
+ toolbar.append(minus,fitPage,plus,widthMode,follow,tools,undo,volume)
+ function resizeDoc(value,kind='fit'){
+ mode=kind;scale=Math.max(.25,Math.min(5,value))
+ personalZoom=!!currentFile?.docs&&!manages(currentFile)
+ follow.hidden=!personalZoom||browsing(currentFile)
+ if(currentFile?.docs&&manages(currentFile)){
+ const view=kind==='width'?'width':scale
+ lastView=view;control({view})
+ }
+ sizePaper()
+ }
+ function applyView(doc){
+ follow.hidden=!doc.docs||!personalZoom||browsing(doc)
+ const view=doc.view??1
+ if(!doc.docs||personalZoom||browsing(doc)||lastView===view)return
+ lastView=view;mode=view==='width'?'width':'fit';scale=mode==='width'?1:view
+ sizePaper()
+ }
+ function sizePaper(){
+ if(!media||pages.hidden||!pages.clientWidth||!pages.clientHeight)return
+ const audio=media.tagName==='AUDIO'
+ const w=audio?pages.clientWidth:media.naturalWidth||media.videoWidth,h=audio?54:media.naturalHeight||media.videoHeight
+ if(!w||!h)return
+ const fitWidth=pages.clientWidth,base=Math.min(fitWidth,pages.clientHeight*w/h)
+ if(mode==='width')scale=fitWidth/base
+ const width=Math.max(audio?240:1,Math.floor(base*scale))
+ paper.style.width=width+'px'
+ paper.style.marginTop=Math.max(0,Math.floor((pages.clientHeight-(audio?54:width*h/w))/2))+'px'
+ fitPage.textContent=number(Math.round(scale*100))+'%'
+ minus.disabled=scale<=.25;plus.disabled=scale>=5
+ if(scale<=1)pages.scrollLeft=0
+ syncScroll()
+ }
+ function shapeNode(mark){
+ const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg')
+ svg.setAttribute('viewBox','0 0 1 1');svg.setAttribute('preserveAspectRatio','none')
+ const el=document.createElementNS(ns,mark.shape==='pen'?'polyline':mark.shape)
+ const {x,y,points}=mark,[a,b]=points
+ const attrs=mark.shape==='line'?{x1:x,y1:y,x2:a,y2:b}:mark.shape==='rect'?{x:Math.min(x,a),y:Math.min(y,b),width:Math.abs(a-x),height:Math.abs(b-y)}:mark.shape==='ellipse'?{cx:(x+a)/2,cy:(y+b)/2,rx:Math.abs(x-a)/2,ry:Math.abs(y-b)/2}:{points:[x,y,...points].join(' ')}
+ for(const [key,value] of Object.entries(attrs))el.setAttribute(key,value)
+ el.setAttribute('vector-effect','non-scaling-stroke');svg.append(el);return svg
+ }
+ const coords=e=>{
+ const r=paper.getBoundingClientRect(),unit=n=>Math.round(Math.min(1,Math.max(0,n))*10000)/10000
+ return [unit((e.clientX-r.left)/r.width),unit((e.clientY-r.top)/r.height)]
+ }
+ paper.onpointerdown=e=>{
+ if(!manages(currentFile)||!currentFile.docs||!e.isPrimary||e.button!==0||['point','text'].includes(tools.value))return
+ e.preventDefault();paper.setPointerCapture(e.pointerId)
+ const [x,y]=coords(e)
+ drawing={id:e.pointerId,page:currentFile.page,mark:{x,y,shape:tools.value,text:'',points:[]}}
+ }
+ paper.onpointermove=e=>{
+ if(!drawing||drawing.id!==e.pointerId)return
+ const {mark}=drawing
+ if(mark.shape==='pen'){
+ if(mark.points.length>=200)mark.points=mark.points.filter((_,i)=>i%4<2)
+ mark.points.push(...coords(e))
+ }else mark.points=coords(e)
+ drawing.preview?.remove();drawing.preview=shapeNode(mark);drawing.preview.classList.add('draft');paper.append(drawing.preview)
+ }
+ paper.onpointerup=e=>{
+ if(!drawing||drawing.id!==e.pointerId)return
+ paper.onpointermove(e)
+ const {page,mark}=drawing;drawing.preview.classList.remove('draft');drawing=null
+ marksKey='';control({onPage:page,mark})
+ }
+ paper.onpointercancel=()=>{drawing?.preview?.remove();drawing=null}
  const clearMarks=button(t('پاک کردن','Clear'),()=>control({onPage:currentFile.page,clear:true}))
  const back=button('‹',()=>turn(-1)),forward=button('›',()=>turn(1))
  function turn(delta){
@@ -356,7 +439,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  else if(browsing(doc)){privatePage=Math.max(1,Math.min(doc.pages,(privatePage||doc.page)+delta));revision++;poll()}
  }
  function syncScroll(){
- if(!currentFile?.docs||browsing(currentFile)||Date.now()<localScrollUntil)return
+ if(!currentFile?.docs||browsing(currentFile)||personalZoom||Date.now()<localScrollUntil)return
  const y=currentFile.scroll*Math.max(0,pages.scrollHeight-pages.clientHeight)
  if(Math.abs(y-pages.scrollTop)>1)pages.scrollTop=y
  }
@@ -372,8 +455,9 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  }
  paper.onclick=e=>{
  if(!manages(currentFile)||!currentFile.docs)return
+ if(!['point','text'].includes(tools.value))return
  const rect=paper.getBoundingClientRect()
- const text=annotate.getAttribute('aria-pressed')==='true'?prompt(t('متن یادداشت','Annotation text')):''
+ const text=tools.value==='text'?prompt(t('متن یادداشت','Annotation text')):''
  if(text===null)return
  control({onPage:currentFile.page,mark:{x:(e.clientX-rect.left)/rect.width,y:(e.clientY-rect.top)/rect.height,text:text.slice(0,160)}})
  }
@@ -381,15 +465,16 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  const id=JSON.stringify(doc.marks)
  if(id===marksKey)return
  marksKey=id
- paper.querySelectorAll('span').forEach(el=>el.remove())
+ paper.querySelectorAll('span,svg:not(.draft)').forEach(el=>el.remove())
  for(const mark of doc.marks||[]){
+ if(mark.shape){paper.append(shapeNode(mark));continue}
  const el=node('span','',mark.text);el.dir='auto'
  el.style.left=mark.x*100+'%';el.style.top=mark.y*100+'%';paper.append(el)
  }
  }
  back.title=t('صفحهٔ قبل','Previous page');forward.title=t('صفحهٔ بعد','Next page')
  const stopFile=button(t('توقف','Stop'),()=>rpc('stop',{key:currentFile.key}).then(poll).catch(report))
- docBar.append(docName,back,pageNum,forward,free,annotate,clearMarks,stopFile)
+ docBar.append(docName,back,pageNum,forward,toolbar,free,clearMarks,stopFile)
  docBar.hidden=true;screen.hidden=true;info.hidden=true
  stage.classList.add('meet-stage')
  stage.append(empty,docBar,file,info)
@@ -426,7 +511,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  return action==='view'?res.blob():res.json()
  }
  function release(){
- clearTimeout(scrollTimer);localScrollUntil=0;pages.hidden=true;paper.replaceChildren();marksKey=''
+ drawing=null;clearTimeout(scrollTimer);localScrollUntil=0;pages.hidden=true;paper.replaceChildren();marksKey=''
  if(media){media.onplay=media.onpause=media.onseeked=null;media.remove();media.removeAttribute('src');media.load?.();media=null}
  if(objectURL)URL.revokeObjectURL(objectURL)
  objectURL=null;lastKey=''
@@ -453,6 +538,8 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  if(disposed||before!==revision)return
  if(!browsing(doc)||currentFile?.key!==doc.key)privatePage=null
  if(browsing(doc))privatePage??=doc.page
+ if(doc&&doc.key!==currentFile?.key){scale=1;mode='fit';personalZoom=false;lastView='';tools.value='point';tools.onchange()}
+ if(currentFile?.free&&!doc?.free){personalZoom=false;lastView=''}
  if(doc&&doc.key!==currentFile?.key&&host&&!boxes[1]&&!mobile)openPanel(1)
  currentFile=doc
  if(!doc){release();updateStage();return}
@@ -466,13 +553,13 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  objectURL=URL.createObjectURL(blob)
  media.onerror=()=>report(new Error(t('مرورگر این فرمت را پشتیبانی نمی‌کند','Unsupported file format')))
  if(media.tagName!=='IMG'){
- media.controls=true;media.playsInline=true
+ media.controls=true;media.playsInline=true;media.volume=Number(volume.value)/100
+ media.onvolumechange=()=>{if(media)volume.value=media.muted?0:media.volume*100}
  if(doc.mine)media.onplay=media.onpause=media.onseeked=()=>control({time:media.currentTime,playing:!media.paused})
  }
- if(doc.docs){
  pages.hidden=false;paper.append(media)
- media.onload=()=>{if(browsing(currentFile))pages.scrollTop=0;else syncScroll()}
- }else stage.insertBefore(media,docBar)
+ paper.style.width='100%';paper.style.marginTop='0';pages.style.overflowY='auto'
+ media.onload=media.onloadedmetadata=()=>{sizePaper();if(browsing(currentFile))pages.scrollTop=0;else syncScroll()}
  media.src=objectURL;lastKey=key
  if(!busy)info.hidden=true
  }
@@ -481,11 +568,14 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  pageNum.hidden=doc.pages<2
  forward.hidden=back.hidden=(!manages(doc)&&!browsing(doc))||doc.pages<2
  back.disabled=shown<=1;forward.disabled=shown>=doc.pages
- free.hidden=annotate.hidden=clearMarks.hidden=!doc.docs||!manages(doc)
+ widthMode.hidden=media.tagName==='AUDIO'
+ applyView(doc)
+ volume.hidden=media.tagName==='IMG'
+ free.hidden=tools.hidden=undo.hidden=clearMarks.hidden=!doc.docs||!manages(doc)
  free.textContent=doc.free?t('بازگشت به نمایش هماهنگ','Resume sync'):t('مرور آزاد','Allow free browsing')
  free.setAttribute('aria-pressed',String(!!doc.free))
  if(doc.docs){
- pages.style.overflowY=manages(doc)||doc.free?'auto':'hidden'
+ pages.style.overflowY='auto'
  paper.style.cursor=manages(doc)?'crosshair':'default'
  drawMarks(doc);syncScroll()
  }
@@ -1207,7 +1297,7 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  const theme=button(t('تغییر تم','Switch theme'),()=>{prefs.light=!prefs.light;page.classList.toggle('meet-light',!!prefs.light);save();menu.hidden=true})
  if(!blocked(0))menu.append(button(t('مدیریت کاربران','Manage users'),()=>{menu.hidden=true;store.dispatch({type:'PARTICIPANTS_PANE_OPEN'})}))
  menu.append(advanced,node('strong','meet-menu-label',t('چیدمان و ظاهر','Layout and theme')),reset,theme)
- const outside=e=>{if(!head.contains(e.target))menu.hidden=true;if(!context.contains(e.target))context.hidden=true}
+ const outside=e=>{if(!reactionList.contains(e.target)&&!react.contains(e.target))reactionList.hidden=true;if(!head.contains(e.target))menu.hidden=true;if(!context.contains(e.target))context.hidden=true}
  document.addEventListener('pointerdown',outside)
  function place(k){
  const b=boxes[k],p=panels[k]
@@ -1265,7 +1355,50 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  render()
  const observer=new ResizeObserver(()=>{if(mobile!==(page.clientWidth<790))render();else fit()})
  observer.observe(page);observer.observe(stage);observer.observe(picker);observer.observe(chat);observer.observe(groups);observer.observe(boardBox);observer.observe(pollBox);observer.observe(pollSlot)
- const scrollObserver=new ResizeObserver(syncScroll);scrollObserver.observe(pages);scrollObserver.observe(paper)
+ let pageFrame
+ const scrollObserver=new ResizeObserver(()=>{
+ cancelAnimationFrame(pageFrame)
+ pageFrame=requestAnimationFrame(()=>{sizePaper();syncScroll()})
+ })
+ scrollObserver.observe(pages)
+const face='<circle cx="12" cy="12" r="10"/>'
+ const thumb='<path d="M3 10h4v11H3zM7 11c4-2 5-5 5-9 4 0 4 4 3 7h5q2 0 1 4l-2 7q0 1-3 1H7"/>'
+ const reactions=[
+ ['like',t('موافق','Like'),thumb],
+ ['heart',t('قلب','Heart'),'<path fill="currentColor" d="M12 21 3 12C-2 5 7 0 12 7c5-7 14-2 9 5Z"/>'],
+ ['laugh',t('خنده','Laugh'),face+'<path d="m7 7 3 2-3 1m10-3-3 2 3 1M6 13h12q-6 11-12 0Z"/>'],
+ ['hug',t('آغوش','Hug'),'<path d="M3 13A9 9 0 1 1 21 13M7 9q1-3 3 0m4 0q2-3 3 0m-8 3q3 3 6 0M2 20v-5q0-3 3 0l5 2q2 2-1 2l-3-1m16 2v-5q0-3-3 0l-5 2q-2 2 1 2l3-1"/>'],
+ ['thanks',t('سپاس','Thanks'),'<path d="M12 16V4q-2-5-3 2l-2 7-5 5 4 4 6-6 6 6 4-4-5-5-2-7q-1-7-3-2M5 15l4 4m10-4-4 4"/>'],
+ ['angry',t('عصبانی','Angry'),face+'<path d="m6 8 4 2m8-2-4 2m-5 1v1m6-1v1m-7 5q4-4 8 0"/>'],
+ ['dislike',t('مخالف','Dislike'),'<g transform="rotate(180 12 12)">'+thumb+'</g>'],
+ ['cry',t('گریه','Crying'),face+'<path d="m6 9 4-2m4 0 4 2M8 11v8m8-8v8m-6-3q2-4 4 0"/>'],
+ ['think',t('در فکر','Thinking'),'<path d="M3 14A9.5 9.5 0 1 1 14 21M6 8l4-1m4 2h4M9 10v1m7 1v1m-6 1 4 1M4 21v-5q2-2 3 2l7-1q2 1 0 2l-6 3"/>'],
+ ['wow',t('شگفت‌زده','Mind blown'),'<path d="M3 12a9 9 0 0 0 18 0l-5 2-4-3-4 3ZM8 9Q1 7 6 4q2-3 5-1 4-3 6 1 6 3-1 5M2 6l-1-1m21 1 1-1"/><circle cx="12" cy="17" r="1.5"/>'],
+ ['surprise',t('تعجب','Surprised'),face+'<path d="M8 8v2m8-2v2"/><ellipse cx="12" cy="16" rx="2.5" ry="3"/>'],
+ ['fire',t('آتش','Fire'),'<path d="M12 22Q1 20 6 9l2 3Q9 5 14 2q-1 5 3 9l1-3q7 12-6 14Zm0 0q-5-1 0-9 6 8 0 9Z"/>'],
+ ['party',t('جشن','Celebrate'),'<path d="M2 22 7 8l9 9Zm3-8 5 5m1-12q3-2 0-5m5 10q3-3 6 0m-8-3 5-5M4 5h.1M20 18h.1M17 2h.1"/>']
+ ]
+ let ownReaction=''
+ const reactionOf=p=>p.local?ownReaction:conf.getParticipantById?.(p.id)?.getProperty?.('meetReaction')
+ const reactionList=node('div','meet-reactions')
+ reactionList.hidden=true
+ const react=button('',()=>{reactionList.hidden=!reactionList.hidden})
+ react.title=t('واکنش کنار نام من','Reaction beside my name')
+ react.setAttribute('aria-label',react.title)
+ react.append(statusIcon('reaction',react.title,face+'<path d="M8 9h.1m8 0h.1M8 14q4 6 8 0"/>'))
+ panels[0].firstChild.insertBefore(react,panels[0].querySelector('.meet-zoom-button'))
+ panels[0].append(reactionList)
+ function selectReaction(value){
+ ownReaction=value===ownReaction?'':value
+ conf.setLocalParticipantProperty?.('meetReaction',ownReaction)
+ reactionList.hidden=true
+ refresh(store.getState())
+ }
+ for(const [key,label,path] of reactions){
+ const b=button('',()=>selectReaction(key));b.title=label
+ b.append(statusIcon('reaction',label,path));reactionList.append(b)
+ }
+ reactionList.append(button(t('حذف واکنش','Clear reaction'),()=>selectReaction('')))
  const levelEvent=window.JitsiMeetJS?.events?.conference?.TRACK_AUDIO_LEVEL_CHANGED||'conference.audioLevelsChanged'
  const microphones=new Map(),voiceTimers=new Map()
  function statusIcon(kind,label,path){
@@ -1304,11 +1437,11 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  const unmuted=new Set(tracks.filter(x=>x.mediaType==='audio'&&!x.muted&&!x.jitsiTrack?.isMuted?.()).map(x=>x.local?participants.local?.id:x.participantId))
  const micState=p=>ticket.access&&!permission(p,'audio')?'':unmuted.has(p.id)?'on':
  (ticket.access||!mod.audioModerationEnabled||p.role==='moderator'||(p.local?mod.audioUnmuteApproved:mod.audioWhitelist?.[p.id]))?'muted':''
- const hash=JSON.stringify(all.map(p=>[p.id,who(p),role(p),p.raisedHandTimestamp,profile(p)?.screenRequested,micState(p),canSend(state,p),conf.getParticipantById?.(p.id)?.getProperty?.('meetChatColor')]))
+ const hash=JSON.stringify(all.map(p=>[p.id,who(p),role(p),p.raisedHandTimestamp,reactionOf(p),profile(p)?.screenRequested,micState(p),canSend(state,p),conf.getParticipantById?.(p.id)?.getProperty?.('meetChatColor')]))
  if(hash!==prevRoster){
  prevRoster=hash;people.replaceChildren();microphones.clear();userRows.clear()
- ;[t('میزبان','Hosts'),t('ارائه‌دهنده','Presenters'),t('شرکت‌کننده','Participants')].forEach((label,index)=>{
- const list=all.filter(p=>role(p)===index).sort((a,b)=>who(a).localeCompare(who(b),'fa')||String(a.id).localeCompare(String(b.id)))
+ ;[t('صف نوبت','Raised hands'),t('میزبان','Hosts'),t('ارائه‌دهنده','Presenters'),t('شرکت‌کننده','Participants')].forEach((label,index)=>{
+ const list=all.filter(p=>index===0?!!p.raisedHandTimestamp:!p.raisedHandTimestamp&&role(p)===index-1).sort((a,b)=>Number(a.raisedHandTimestamp||0)-Number(b.raisedHandTimestamp||0)||who(a).localeCompare(who(b),'fa')||String(a.id).localeCompare(String(b.id)))
  if(!list.length)return
  people.append(node('small','',label+' · '+number(list.length)))
  for(const p of list){
@@ -1331,6 +1464,8 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  else icon.classList.add('muted')
  status.append(icon)
  }
+ const reaction=reactions.find(([key])=>key===reactionOf(p))
+ if(reaction)status.append(statusIcon('reaction',reaction[1],reaction[2]))
  if(p.raisedHandTimestamp)status.append(statusIcon('hand',t('دست بالا','Hand raised'),'<path d="M7 13V5a1.5 1.5 0 0 1 3 0v6V3a1.5 1.5 0 0 1 3 0v8-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v9a7 7 0 0 1-12 5l-5-7q0-3 3-2z"/>'))
  if(isHost()&&profile(p)?.screenRequested)status.append(statusIcon('hand',t('درخواست اشتراک صفحه','Screen sharing requested'),'<rect x="2" y="3" width="20" height="15" rx="2"/><path d="M8 21h8M12 14V7m-4 4 4-4 4 4"/>'))
  if(status.childElementCount)row.append(status)
@@ -1389,7 +1524,7 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  for(const timer of voiceTimers.values())clearTimeout(timer)
  clearTimeout(layoutTimer);document.removeEventListener('keydown',escapeZoom,true);page.classList.remove('meet-max');clearInterval(rightsTimer);clearTimeout(hideNotice);clearInterval(pollTimer);closeContent();portals.disconnect();menuResize.disconnect()
  for(const event of triggers)document.removeEventListener(event,remember,true)
- scrollObserver.disconnect();observer.disconnect();document.removeEventListener('pointerdown',outside)
+ cancelAnimationFrame(pageFrame);scrollObserver.disconnect();observer.disconnect();document.removeEventListener('pointerdown',outside)
  for(const {v} of tiles.values())v.srcObject=null
  root.remove();page.classList.remove('meet-live','meet-light')
  }}
