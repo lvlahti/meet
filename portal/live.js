@@ -84,7 +84,7 @@ function workspace(page,store,conf){
  const blocked=k=>k===8&&cfg.disablePolls||k===5&&(cfg.participantsPane?.enabled===false||!allowed('participants-pane'))||k===3&&(cfg.disableChat||!allowed('chat'))||k===0&&(cfg.participantsPane?.enabled===false||!allowed('participants-pane'))
  const root=node('div','meet-room'),head=node('div','meet-head'),desk=node('div','meet-desk')
  root.dir=en?'ltr':'rtl'
- const brand=node('strong','','Meet'),title=node('b','',ticket.name||t('کلاس','Room'))
+ const title=node('b','',ticket.name||t('کلاس','Room'))
  const picker=node('select'),menu=node('div','meet-menu')
  picker.setAttribute('aria-label',t('چیدمان','Layout'))
  modes.forEach((m,i)=>picker.add(new Option(m,i)))
@@ -92,7 +92,9 @@ function workspace(page,store,conf){
  if(picker.selectedIndex<0)picker.selectedIndex=0
  menu.hidden=true
  const more=button('•••',()=>{
+ reactionList.hidden=soundMenu.hidden=true
  menu.hidden=!menu.hidden
+ menu.style.left=Math.max(4,Math.min(head.clientWidth-menu.offsetWidth-4,more.offsetLeft-8))+'px'
  for(const item of menu.querySelectorAll('[data-panel]'))item.setAttribute('aria-pressed',String(item.dataset.panel==='5'?groupMode&&!panels[0].hidden:!panels[Number(item.dataset.panel)].hidden))
  })
  more.title=t('اضافه کردن محتوا','Add content')
@@ -131,7 +133,7 @@ function workspace(page,store,conf){
  try{await conf.end()}catch{alert(t('پایان جلسه انجام نشد','Could not end meeting'))}finally{end.disabled=false}
  })
  end.className='meet-end';end.title=endLabel;end.setAttribute('aria-label',endLabel);end.hidden=true
- head.append(end,brand,title,picker,more,menu)
+ head.append(end,title,picker,more,menu)
  // The conferencing UI mounts menus directly on body, outside the toolbar.
  let anchor
  function remember(e){
@@ -144,7 +146,7 @@ function workspace(page,store,conf){
  const target=el.meetTrigger
  if(!target?.isConnected)return
  const r=target.getBoundingClientRect()
- const top=Math.ceil(Math.max(r.bottom,page.getBoundingClientRect().top+(mobile?54:62)))+3
+ const top=Math.ceil(Math.max(r.bottom,page.getBoundingClientRect().top+head.offsetHeight))+3
  const width=el.querySelector('.popover-content')?.getBoundingClientRect().width||el.offsetWidth
  el.style.setProperty('--drop-y',top+'px')
  el.style.setProperty('--drop-x',Math.max(6,Math.min(innerWidth-width-8,r.left+r.width/2-width/2))+'px')
@@ -156,6 +158,7 @@ function workspace(page,store,conf){
  for(const el of change.addedNodes){
  if(!el.querySelector?.('.popover-content'))continue
  if(el.querySelector('#overflow-context-menu')||store.getState()['features/toolbox']?.overflowMenuVisible){anchor=more;el.classList.add('meet-tools-popup')}
+ if(anchor?.closest('#new-toolbox'))anchor=more
  if(!anchor?.isConnected)continue
  el.meetTrigger=anchor;el.classList.add('meet-dropdown');alignPanel(el);menuResize.observe(el)
  }
@@ -165,6 +168,13 @@ function workspace(page,store,conf){
  for(const event of triggers)document.addEventListener(event,remember,true)
  portals.observe(document.body,{childList:true})
  root.append(head,desk)
+ function rotated(){return window.matchMedia('(orientation: portrait) and (max-width: 1024px)').matches}
+ function bounds(el){
+ const b=el.getBoundingClientRect()
+ if(!rotated())return b
+ return {left:b.top,top:innerWidth-b.right,right:b.bottom,bottom:innerWidth-b.left,width:b.height,height:b.width}
+ }
+ function pointer(e){return rotated()?[e.clientY,innerWidth-e.clientX]:[e.clientX,e.clientY]}
  const host=ticket.role==='host'
  root.classList.toggle('meet-viewer',!host)
  picker.disabled=!host
@@ -187,7 +197,7 @@ function workspace(page,store,conf){
  }
  document.addEventListener('keydown',escapeZoom,true)
  function publishLayout(){
- if(!host||mobile||!ticket.access||disposed)return
+ if(!host||!ticket.access||disposed)return
  layoutPending={mode:picker.selectedIndex,boxes:names.map((_,k)=>k===5?null:boxes[k]?.slice()||null),order:panels.map(p=>Number(p.style.zIndex)||2)}
  clearTimeout(layoutTimer);layoutTimer=setTimeout(sendLayout,120)
  }
@@ -202,36 +212,31 @@ function workspace(page,store,conf){
  if(!layoutReceived){layoutReceived=true;if(!layout&&host)publishLayout()}
  if(!layout||posting||layoutPending||layout.rev<=(sharedLayout?.rev||0)||desk.querySelector('.moving'))return
  sharedLayout=layout
- if(mobile)return
  picker.selectedIndex=layout.mode;savedKey='layout-'+layout.mode
  boxes=structuredClone(layout.boxes);z=Math.max(5,...layout.order)
  panels.forEach((p,k)=>{p.style.zIndex=layout.order[k];place(k)})
  fit()
  }
- let boxes=[],z=5,mobile=false,savedKey='',activeMobile=1
- const save=()=>{if(!mobile)prefs[savedKey]=boxes;prefs.mode=picker.selectedIndex;try{localStorage.setItem(cacheKey,JSON.stringify(prefs))}catch{}}
+ let boxes=[],z=5,savedKey=''
+ const save=()=>{if(host)prefs[savedKey]=boxes;prefs.mode=picker.selectedIndex;try{localStorage.setItem(cacheKey,JSON.stringify(prefs))}catch{}}
  let nativeSlot=7,previousSpecial=false
  const slots=()=>prefs['positions-'+savedKey]??={}
  function openPanel(k){
  if(blocked(k))return
  menu.hidden=true
  if(k===5)return openGroups()
- if(!host&&!mobile){
+ if(!host){
  if(!boxes[k]&&zoom===-1)maximize(k)
  return
  }
- if(mobile){activeMobile=k;render()}
- else{
  const defaults={1:[0,0,68,74],6:[6,7,64,75],7:[10,8,68,82],8:[20,12,35,70]}
  boxes[k]??=slots()[k]||defaults[k]||[5,6,44,56]
  place(k);panels[k].onpointerdown();save();publishLayout()
- }
  }
  function hidePanel(k){
  if(k===8)requestedPoll=false
  if((k===3||k===8)&&store.getState()['features/chat']?.isOpen)store.dispatch({type:'CLOSE_CHAT'})
  if(k===1&&media?.pause&&!media.paused)media.pause()
- if(mobile){activeMobile=-1;render();menu.hidden=false;return}
  if(boxes[k])slots()[k]=boxes[k].slice()
  if(zoom===k)maximize(-1);boxes[k]=null;place(k);save();publishLayout()
  if(panels.every(p=>p.hidden))menu.hidden=false
@@ -276,16 +281,16 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
   a.append(handle)
  }
  handle.onpointerdown=e=>{
-  if(!host||zoom>=0||mobile||!e.isPrimary||e.button!==0||e.target.closest('button'))return
+  if(!host||zoom>=0||!e.isPrimary||e.button!==0||e.target.closest('button'))return
   e.preventDefault();front()
   handle.setPointerCapture(e.pointerId)
-  const frame=desk.getBoundingClientRect(), rect=a.getBoundingClientRect()
+  const frame=bounds(desk), rect=bounds(a),origin=pointer(e)
   const W=frame.width,H=frame.height
   const start=[rect.left-frame.left,rect.top-frame.top,rect.right-frame.left,rect.bottom-frame.top]
   const targets=[[0,W],[0,H]]
   panels.forEach((p,i)=>{
    if(i===k||p.hidden||!boxes[i])return
-   const r=p.getBoundingClientRect()
+   const r=bounds(p)
    targets[0].push(r.left-frame.left,r.right-frame.left)
    targets[1].push(r.top-frame.top,r.bottom-frame.top)
   })
@@ -317,8 +322,8 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
    return [l+(moveLow?shift:0),r+(moveHigh?shift:0)]
   }
   handle.onpointermove=f=>{
-   const [l,r]=axis(0,f.pageX-e.pageX,'w','e',Math.min(215,W),W,f.altKey)
-   const [t,b]=axis(1,f.pageY-e.pageY,'n','s',125,H,f.altKey)
+   const [l,r]=axis(0,pointer(f)[0]-origin[0],'w','e',Math.min(215,W),W,f.altKey)
+   const [t,b]=axis(1,pointer(f)[1]-origin[1],'n','s',125,H,f.altKey)
    boxes[k]=[100*l/W,100*t/H,100*(r-l)/W,100*(b-t)/H]
    place(k)
   }
@@ -405,8 +410,8 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  el.setAttribute('vector-effect','non-scaling-stroke');svg.append(el);return svg
  }
  const coords=e=>{
- const r=paper.getBoundingClientRect(),unit=n=>Math.round(Math.min(1,Math.max(0,n))*10000)/10000
- return [unit((e.clientX-r.left)/r.width),unit((e.clientY-r.top)/r.height)]
+ const r=bounds(paper),unit=n=>Math.round(Math.min(1,Math.max(0,n))*10000)/10000
+ return [unit((pointer(e)[0]-r.left)/r.width),unit((pointer(e)[1]-r.top)/r.height)]
  }
  paper.onpointerdown=e=>{
  if(!manages(currentFile)||!currentFile.docs||!e.isPrimary||e.button!==0||['point','text'].includes(tools.value))return
@@ -456,10 +461,10 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  paper.onclick=e=>{
  if(!manages(currentFile)||!currentFile.docs)return
  if(!['point','text'].includes(tools.value))return
- const rect=paper.getBoundingClientRect()
+ const rect=bounds(paper)
  const text=tools.value==='text'?prompt(t('متن یادداشت','Annotation text')):''
  if(text===null)return
- control({onPage:currentFile.page,mark:{x:(e.clientX-rect.left)/rect.width,y:(e.clientY-rect.top)/rect.height,text:text.slice(0,160)}})
+ control({onPage:currentFile.page,mark:{x:(pointer(e)[0]-rect.left)/rect.width,y:(pointer(e)[1]-rect.top)/rect.height,text:text.slice(0,160)}})
  }
  function drawMarks(doc){
  const id=JSON.stringify(doc.marks)
@@ -540,7 +545,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  if(browsing(doc))privatePage??=doc.page
  if(doc&&doc.key!==currentFile?.key){scale=1;mode='fit';personalZoom=false;lastView='';tools.value='point';tools.onchange()}
  if(currentFile?.free&&!doc?.free){personalZoom=false;lastView=''}
- if(doc&&doc.key!==currentFile?.key&&host&&!boxes[1]&&!mobile)openPanel(1)
+ if(doc&&doc.key!==currentFile?.key&&host&&!boxes[1])openPanel(1)
  currentFile=doc
  if(!doc){release();updateStage();return}
  const shown=privatePage||doc.page
@@ -698,7 +703,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  showShare()
  const special=state['features/whiteboard']?.isOpen||state['features/etherpad']?.editing||!!state['features/shared-video']?.videoUrl
  nativeSlot=state['features/whiteboard']?.isOpen?7:1
- if(special&&!previousSpecial&&panels[nativeSlot].hidden&&!mobile)openPanel(nativeSlot)
+ if(special&&!previousSpecial&&panels[nativeSlot].hidden)openPanel(nativeSlot)
  previousSpecial=!!special
  page.classList.toggle('meet-special',!!special&&!panels[nativeSlot].hidden)
  if(special)fit()
@@ -940,8 +945,7 @@ const groupApi=conf.getBreakoutRooms?.()
  }
  function showChat(target){
  if(blocked(3))return
- if(mobile){activeMobile=3;render()}
- else if(!host){if(panels[3].hidden)maximize(3)}
+ if(!host){if(panels[3].hidden)maximize(3)}
  else{boxes[3]??=[58,32,42,68];place(3);panels[3].style.zIndex=z+=2}
  switchTo(target);field.focus()
  }
@@ -1002,6 +1006,7 @@ const rightsNames={audio:t('میکروفون','Microphone'),video:t('دوربی�
  if(!self)return
  if(old?.screenRequested&&!self.screenRequested&&!self.rights.desktop)notice(t('درخواست رد شد یا زمان آن پایان یافت.','Request declined or expired.'))
  policy=data
+ paintReactions()
  receiveLayout(data.layout)
  displayRequests(data)
  if(old){
@@ -1112,9 +1117,9 @@ const rightsNames={audio:t('میکروفون','Microphone'),video:t('دوربی�
  }
  }
  }
- const rect=page.getBoundingClientRect(),r=row.getBoundingClientRect()
- context.style.left=Math.max(0,Math.min((e.clientX||r.left)-rect.left,rect.width-context.offsetWidth))+'px'
- context.style.top=Math.max(0,Math.min((e.clientY||r.bottom)-rect.top,rect.height-context.offsetHeight))+'px'
+ const rect=bounds(page),r=bounds(row)
+ context.style.left=Math.max(0,Math.min((pointer(e)[0]||r.left)-rect.left,rect.width-context.offsetWidth))+'px'
+ context.style.top=Math.max(0,Math.min((pointer(e)[1]||r.bottom)-rect.top,rect.height-context.offsetHeight))+'px'
  }
  composer.onsubmit=e=>{
  e.preventDefault()
@@ -1242,7 +1247,7 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  if(!fresh&&pollDraft)return
  if(fresh||lastCount<0||data.closed!==pollBody.classList.contains('closed')){
  pollDraft=false;lastPoll=data.key
- if(fresh&&!data.closed&&data.kind==='text'&&!mobile)openPolls(true)
+ if(fresh&&!data.closed&&data.kind==='text')openPolls(true)
  pollBody.classList.toggle('closed',data.closed)
  pollBody.replaceChildren(node('b','',data.question))
  const fields=node('div','meet-vote')
@@ -1297,7 +1302,7 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  const theme=button(t('تغییر تم','Switch theme'),()=>{prefs.light=!prefs.light;page.classList.toggle('meet-light',!!prefs.light);save();menu.hidden=true})
  if(!blocked(0))menu.append(button(t('مدیریت کاربران','Manage users'),()=>{menu.hidden=true;store.dispatch({type:'PARTICIPANTS_PANE_OPEN'})}))
  menu.append(advanced,node('strong','meet-menu-label',t('چیدمان و ظاهر','Layout and theme')),reset,theme)
- const outside=e=>{if(!reactionList.contains(e.target)&&!react.contains(e.target))reactionList.hidden=true;if(!head.contains(e.target))menu.hidden=true;if(!context.contains(e.target))context.hidden=true}
+ const outside=e=>{if(!reactionList.contains(e.target)&&!react.contains(e.target))reactionList.hidden=true;if(!soundMenu.contains(e.target)&&!soundArrow.contains(e.target))soundMenu.hidden=true;if(!menu.contains(e.target)&&!more.contains(e.target))menu.hidden=true;if(!context.contains(e.target))context.hidden=true}
  document.addEventListener('pointerdown',outside)
  function place(k){
  const b=boxes[k],p=panels[k]
@@ -1310,7 +1315,7 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  const panel=document.getElementById('sideToolbarContainer')
  const k=store.getState()['features/chat']?.focusedTab==='polls-tab'?8:3
  if(!panel||panels[k].hidden)return
- const b=(k===8?pollSlot:panels[k].children[1]).getBoundingClientRect()
+ const el=k===8?pollSlot:panels[k].children[1],b=page.contains(panel)?bounds(el):el.getBoundingClientRect()
  panel.classList.toggle('meet-polls-only',k===8)
  Object.assign(panel.style,{position:'fixed',left:b.left+'px',top:b.top+'px',width:b.width+'px',height:b.height+'px',zIndex:140})
  }
@@ -1322,7 +1327,7 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  const space=page.querySelector('#videospace')
  if(!space||!root.isConnected)return
  page.classList.toggle('meet-special',previousSpecial&&!panels[nativeSlot].hidden)
- const b=panels[nativeSlot].children[1].getBoundingClientRect(),p=page.getBoundingClientRect()
+ const b=bounds(panels[nativeSlot].children[1]),p=bounds(page)
  if(!p.width||!p.height)return
  const board=previousSpecial&&nativeSlot===7&&!panels[7].hidden
  page.classList.toggle('meet-board',board)
@@ -1338,22 +1343,18 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  page.style.setProperty('--meet-layer',String(Number(panels[nativeSlot].style.zIndex||2)+1))
  }
  function render(){
- mobile=page.clientWidth<790
- root.classList.toggle('compact',mobile)
  savedKey='layout-'+picker.selectedIndex
- boxes=mobile?names.map((_,k)=>k===activeMobile?[0,0,100,100]:null):structuredClone(prefs[savedKey]||presets[picker.selectedIndex])
- if(!mobile){
+ boxes=structuredClone(prefs[savedKey]||presets[picker.selectedIndex])
  if(!written&&!store.getState()['features/chat']?.isOpen)boxes[8]=null
- }
  panels.forEach((p,k)=>{p.style.zIndex=k===1?'2':'4';place(k)})
- if(!mobile&&!host&&sharedLayout){boxes=structuredClone(sharedLayout.boxes);panels.forEach((p,k)=>{p.style.zIndex=sharedLayout.order[k];place(k)})}
- if(!mobile&&host)save()
+ if(!host&&sharedLayout){boxes=structuredClone(sharedLayout.boxes);panels.forEach((p,k)=>{p.style.zIndex=sharedLayout.order[k];place(k)})}
+ if(host)save()
  fit()
  }
- picker.onchange=()=>{if(host){activeMobile=1;render();publishLayout()}}
+ picker.onchange=()=>{if(host){render();publishLayout()}}
  page.append(root);page.classList.add('meet-live');page.classList.toggle('meet-light',!!prefs.light)
  render()
- const observer=new ResizeObserver(()=>{if(mobile!==(page.clientWidth<790))render();else fit()})
+ const observer=new ResizeObserver(fit)
  observer.observe(page);observer.observe(stage);observer.observe(picker);observer.observe(chat);observer.observe(groups);observer.observe(boardBox);observer.observe(pollBox);observer.observe(pollSlot)
  let pageFrame
  const scrollObserver=new ResizeObserver(()=>{
@@ -1364,41 +1365,144 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
 const face='<circle cx="12" cy="12" r="10"/>'
  const thumb='<path d="M3 10h4v11H3zM7 11c4-2 5-5 5-9 4 0 4 4 3 7h5q2 0 1 4l-2 7q0 1-3 1H7"/>'
  const reactions=[
- ['like',t('موافق','Like'),thumb],
+ ['like',t('موافق','Agree'),'<g class="agree">'+thumb+'</g>'],
+ ['dislike',t('مخالف','Disagree'),'<g class="disagree" transform="rotate(180 12 12)">'+thumb+'</g>'],
  ['heart',t('قلب','Heart'),'<path fill="currentColor" d="M12 21 3 12C-2 5 7 0 12 7c5-7 14-2 9 5Z"/>'],
  ['laugh',t('خنده','Laugh'),face+'<path d="m7 7 3 2-3 1m10-3-3 2 3 1M6 13h12q-6 11-12 0Z"/>'],
- ['hug',t('آغوش','Hug'),'<path d="M3 13A9 9 0 1 1 21 13M7 9q1-3 3 0m4 0q2-3 3 0m-8 3q3 3 6 0M2 20v-5q0-3 3 0l5 2q2 2-1 2l-3-1m16 2v-5q0-3-3 0l-5 2q-2 2 1 2l3-1"/>'],
  ['thanks',t('سپاس','Thanks'),'<path d="M12 16V4q-2-5-3 2l-2 7-5 5 4 4 6-6 6 6 4-4-5-5-2-7q-1-7-3-2M5 15l4 4m10-4-4 4"/>'],
  ['angry',t('عصبانی','Angry'),face+'<path d="m6 8 4 2m8-2-4 2m-5 1v1m6-1v1m-7 5q4-4 8 0"/>'],
- ['dislike',t('مخالف','Dislike'),'<g transform="rotate(180 12 12)">'+thumb+'</g>'],
- ['cry',t('گریه','Crying'),face+'<path d="m6 9 4-2m4 0 4 2M8 11v8m8-8v8m-6-3q2-4 4 0"/>'],
  ['think',t('در فکر','Thinking'),'<path d="M3 14A9.5 9.5 0 1 1 14 21M6 8l4-1m4 2h4M9 10v1m7 1v1m-6 1 4 1M4 21v-5q2-2 3 2l7-1q2 1 0 2l-6 3"/>'],
- ['wow',t('شگفت‌زده','Mind blown'),'<path d="M3 12a9 9 0 0 0 18 0l-5 2-4-3-4 3ZM8 9Q1 7 6 4q2-3 5-1 4-3 6 1 6 3-1 5M2 6l-1-1m21 1 1-1"/><circle cx="12" cy="17" r="1.5"/>'],
  ['surprise',t('تعجب','Surprised'),face+'<path d="M8 8v2m8-2v2"/><ellipse cx="12" cy="16" rx="2.5" ry="3"/>'],
  ['fire',t('آتش','Fire'),'<path d="M12 22Q1 20 6 9l2 3Q9 5 14 2q-1 5 3 9l1-3q7 12-6 14Zm0 0q-5-1 0-9 6 8 0 9Z"/>'],
  ['party',t('جشن','Celebrate'),'<path d="M2 22 7 8l9 9Zm3-8 5 5m1-12q3-2 0-5m5 10q3-3 6 0m-8-3 5-5M4 5h.1M20 18h.1M17 2h.1"/>']
  ]
- let ownReaction=''
- const reactionOf=p=>p.local?ownReaction:conf.getParticipantById?.(p.id)?.getProperty?.('meetReaction')
- const reactionList=node('div','meet-reactions')
- reactionList.hidden=true
- const react=button('',()=>{reactionList.hidden=!reactionList.hidden})
- react.title=t('واکنش کنار نام من','Reaction beside my name')
- react.setAttribute('aria-label',react.title)
- react.append(statusIcon('reaction',react.title,face+'<path d="M8 9h.1m8 0h.1M8 14q4 6 8 0"/>'))
- panels[0].firstChild.insertBefore(react,panels[0].querySelector('.meet-zoom-button'))
- panels[0].append(reactionList)
- function selectReaction(value){
- ownReaction=value===ownReaction?'':value
- conf.setLocalParticipantProperty?.('meetReaction',ownReaction)
- reactionList.hidden=true
- refresh(store.getState())
+ const reactionOf=p=>profile(p)?.reaction||''
+ const svg=(path)=>'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+path+'</svg>'
+ const arrow='<path d="m6 9 6 6 6-6"/>'
+ function tool(label,path,run){
+ const b=button('',run)
+ b.title=label;b.setAttribute('aria-label',label);b.innerHTML=svg(path)
+ return b
  }
+ const reactionList=node('div','meet-reactions'),soundMenu=node('div','meet-sound-menu')
+ reactionList.hidden=soundMenu.hidden=true
+ function popup(panel,trigger){
+ const open=panel.hidden
+ menu.hidden=soundMenu.hidden=reactionList.hidden=true
+ panel.hidden=!open
+ if(open)panel.style.left=Math.max(4,Math.min(head.clientWidth-panel.offsetWidth-4,trigger.offsetLeft-12))+'px'
+ }
+ const react=tool(t('واکنش‌ها','Reactions'),arrow,()=>popup(reactionList,react))
+ const hand=tool(t('بالا بردن دست','Raise hand'),'<path fill="currentColor" d="M6 12V5a1.4 1.4 0 0 1 2.8 0v5-7a1.4 1.4 0 0 1 2.8 0v7-7a1.4 1.4 0 0 1 2.8 0v7-5a1.4 1.4 0 0 1 2.8 0v8l2-3q3-2 2 2l-4 7q-2 4-7 3-4 0-6-5l-2-6q-1-4 2-2Z"/>',()=>{
+ const raised=store.getState()['features/base/participants']?.local?.raisedHandTimestamp
+ store.dispatch({type:'LOCAL_PARTICIPANT_RAISE_HAND',raisedHandTimestamp:raised?0:Date.now()})
+ reactionList.hidden=true
+ })
+ function openDevices(kind,b){
+ const id=kind==='audio'?'audio-settings-button':'video-settings-button'
+ const trigger=page.querySelector('#new-toolbox #'+id)||page.querySelectorAll('#new-toolbox .settings-button-small-icon [role=button]')[kind==='audio'?0:1]
+ if(!trigger){advanced.click();return}
+ trigger.click();anchor=b
+ }
+ function toggleDevice(kind){
+ if(!mine(kind)){notice(t('برای این کار به اجازه میزبان نیاز دارید','Host permission required'));return}
+ const group=page.querySelector('#new-toolbox #'+kind+'-settings-button')?.closest('.settings-button-container')
+ const control=group?.querySelector('.toolbox-button:not(.settings-button-small-icon *)')
+ if(control){control.click();return}
+ const app=window.APP.conference
+ if(kind==='audio')app.toggleAudioMuted()
+ else app.toggleVideoMuted(true,true)
+ }
+ const mic=tool(t('میکروفون','Microphone'),'<rect x="9" y="2" width="6" height="12" rx="3" fill="currentColor"/><path d="M5 10a7 7 0 0 0 14 0m-7 7v5m-3 0h6"/>',()=>toggleDevice('audio'))
+ const cam=tool(t('دوربین','Camera'),'<path fill="currentColor" d="M2 6h13v12H2zM18 10l4-3v10l-4-3z"/>',()=>toggleDevice('video'))
+ const micArrow=tool(t('تنظیمات میکروفون','Microphone settings'),arrow,()=>openDevices('audio',micArrow))
+ const camArrow=tool(t('تنظیمات دوربین','Camera settings'),arrow,()=>openDevices('video',camArrow))
+ for(const [b,a] of [[mic,micArrow],[cam,camArrow],[hand,react]])b.oncontextmenu=e=>{e.preventDefault();a.click()}
+ const speaker=tool(t('قطع صدای کلاس','Mute classroom audio'),'<path fill="currentColor" d="M2 9h5l5-5v16l-5-5H2z"/><path d="M16 8q4 4 0 8m3-11q7 7 0 14"/>',()=>{silent=!silent;syncSound()})
+ const soundArrow=tool(t('تنظیمات صدا','Sound settings'),arrow,()=>popup(soundMenu,soundArrow))
+ const gain=node('input')
+ gain.type='range';gain.min=0;gain.max=100;gain.value=100;gain.setAttribute('aria-label',t('صدای کلاس','Classroom volume'))
+ let silent=false
+ const outputs=new Map()
+ function syncSound(){
+ const muted=silent||!Number(gain.value)
+ speaker.classList.toggle('off',muted)
+ speaker.title=muted?t('وصل صدای کلاس','Unmute classroom'):t('قطع صدای کلاس','Mute classroom')
+ speaker.setAttribute('aria-label',speaker.title)
+ if(!muted&&gain.value==='100'&&!outputs.size)return
+ for(const el of document.querySelectorAll('audio,video')){
+ if(el.tagName==='VIDEO'&&el!==media&&!el.srcObject?.getAudioTracks?.().length)continue
+ if(el.closest('.meet-user,.meet-tile,.meet-share,.premeeting-screen'))continue
+ if(!outputs.has(el))outputs.set(el,{volume:el.volume,muted:el.muted})
+ const old=outputs.get(el)
+ if(!muted&&gain.value==='100'){el.volume=old.volume;el.muted=old.muted;outputs.delete(el);continue}
+ el.muted=muted||old.muted
+ const v=old.volume*Number(gain.value)/100
+ if(Math.abs(el.volume-v)>.001)el.volume=v
+ }
+ for(const el of outputs.keys())if(!el.isConnected)outputs.delete(el)
+ }
+ gain.oninput=()=>{silent=false;syncSound()}
+ speaker.onclick=()=>{if(gain.value==='0'){gain.value=100;silent=false}else silent=!silent;syncSound()}
+ soundMenu.append(node('span','',t('صدای کلاس','Classroom volume')),gain,button(t('انتخاب بلندگو','Speaker settings'),()=>{soundMenu.hidden=true;openDevices('audio',speaker)}))
+ const soundObserver=new MutationObserver(()=>{if(silent||gain.value!=='100')syncSound()})
+ soundObserver.observe(document.body,{subtree:true,childList:true})
+ function paintToolbar(state,tracks){
+ syncSound()
+ for(const [b,kind] of [[mic,'audio'],[cam,'video']]){
+ const on=tracks.some(x=>x.local&&x.mediaType===kind&&x.videoType!=='desktop'&&!x.muted&&!x.jitsiTrack?.isMuted?.())
+ b.classList.toggle('off',!on)
+ b.setAttribute('aria-pressed',String(on))
+ b.title=kind==='audio'?(on?t('خاموش کردن میکروفون','Mute microphone'):t('روشن کردن میکروفون','Unmute microphone')):(on?t('خاموش کردن دوربین','Stop camera'):t('روشن کردن دوربین','Start camera'))
+ b.setAttribute('aria-label',b.title)
+ }
+ const raised=!!state['features/base/participants']?.local?.raisedHandTimestamp
+ hand.title=raised?t('پایین آوردن دست','Lower hand'):t('بالا بردن دست','Raise hand')
+ hand.setAttribute('aria-label',hand.title);hand.setAttribute('aria-pressed',String(raised))
+ }
+ const lockedPath='<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>'
+ const unlockedPath='<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0"/>'
+ let reactionState=''
+ async function changeReaction(cmd,args){
+ if(reactionList.inert)return
+ reactionList.inert=true
+ try{applyRights(await rpc(cmd,args));if(cmd==='reaction')reactionList.hidden=true}
+ catch{notice(t('تغییر واکنش انجام نشد','Could not update reaction'));readRights()}
+ finally{reactionList.inert=false}
+ }
+ function paintReactions(){
+ const selected=policy.members[policy.self]?.reaction||''
+ const signature=JSON.stringify([policy.locked,selected])
+ if(signature===reactionState)return
+ reactionState=signature;reactionList.replaceChildren()
  for(const [key,label,path] of reactions){
- const b=button('',()=>selectReaction(key));b.title=label
- b.append(statusIcon('reaction',label,path));reactionList.append(b)
+ const locked=policy.locked?.includes(key)
+ const row=node('div','meet-react-row')
+ const b=button('',()=>changeReaction('reaction',{key:selected===key?'':key}))
+ b.disabled=!!locked;b.setAttribute('aria-pressed',String(selected===key))
+ b.append(statusIcon('reaction',label,path),node('bdi','',label))
+ row.append(b)
+ if(host){
+ const lock=tool((locked?t('باز کردن قفل ','Unlock '):t('قفل کردن ','Lock '))+label,locked?lockedPath:unlockedPath,()=>changeReaction('reaction-lock',{key,locked:!locked}))
+ lock.className='meet-lock';lock.setAttribute('aria-pressed',String(!!locked));row.prepend(lock)
  }
- reactionList.append(button(t('حذف واکنش','Clear reaction'),()=>selectReaction('')))
+ reactionList.append(row)
+ }
+ reactionList.append(button(t('حذف واکنش','Clear reaction'),()=>changeReaction('reaction',{key:''})))
+ }
+ paintReactions()
+ const logo=node('span','meet-logo')
+ logo.innerHTML=svg('<rect x="2" y="5" width="13" height="14" rx="4" fill="currentColor"/><path d="m18 10 4-3v10l-4-3Z" fill="currentColor"/>')
+ logo.title='Meet'
+ more.innerHTML=svg([5,12,19].flatMap(x=>[5,12,19].map(y=>'<circle cx="'+x+'" cy="'+y+'" r="1.4" fill="currentColor"/>')).join(''))
+ more.className='meet-grid-menu'
+ for(const a of [soundArrow,micArrow,camArrow,react])a.className='meet-arrow'
+ for(const b of [speaker,mic,cam,hand])b.className='meet-device'
+ for(const [key,b,a] of [['microphone',mic,micArrow],['camera',cam,camArrow],['raisehand',hand,react]])b.hidden=a.hidden=!allowed(key)
+ head.replaceChildren(logo,title,picker,more,speaker,soundArrow,mic,micArrow,cam,camArrow,hand,react,end,menu,reactionList,soundMenu)
+ for(const panel of [menu,reactionList,soundMenu])panel.dir=root.dir
+ title.dir='auto'
+
  const levelEvent=window.JitsiMeetJS?.events?.conference?.TRACK_AUDIO_LEVEL_CHANGED||'conference.audioLevelsChanged'
  const microphones=new Map(),voiceTimers=new Map()
  function statusIcon(kind,label,path){
@@ -1430,7 +1534,7 @@ const face='<circle cx="12" cy="12" r="10"/>'
  const tracks=state['features/base/tracks']||[]
  const hasRooms=roomList().some(r=>!r.isMainRoom)
  if(hasRooms!==hadRooms){hadRooms=hasRooms;setGroupMode(hasRooms)}
- enforce(state,all,tracks);refreshContent(state,tracks)
+ paintToolbar(state,tracks);enforce(state,all,tracks);refreshContent(state,tracks)
  roster=all
  for(const p of all)known.set(p.id,who(p))
  const mod=state['features/av-moderation']||{}
@@ -1519,6 +1623,7 @@ const face='<circle cx="12" cy="12" r="10"/>'
  }
  return {refresh,destroy(){
  if(mergedButtons&&store.getState()['features/toolbox']?.toolbarButtons===mergedButtons)store.dispatch({type:'SET_TOOLBAR_BUTTONS',toolbarButtons:originalButtons})
+ soundObserver.disconnect();silent=false;gain.value=100;syncSound()
  conf.off?.(colorEvent,receiveColor)
  conf.off?.(levelEvent,onLevel)
  for(const timer of voiceTimers.values())clearTimeout(timer)

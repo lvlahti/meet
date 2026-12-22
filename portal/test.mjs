@@ -86,6 +86,18 @@ try{
  assert.equal(self,JSON.parse(Buffer.from(participant.video.jwt.split('.')[1],'base64url')).context.user.id)
  assert.deepEqual(Object.values(members[self].rights),Array(5).fill(false))
  const change={targets:[self],permission:'documents',enabled:true}
+ const lock={key:'like',locked:true}
+ await share(participant.access,'reaction-lock',lock,{},403)
+ await share(participant.access,'reaction',{key:'hug'},{},400)
+ await share(participant.access,'reaction',{key:'like'})
+ assert.equal((await share(teacher.access,'rights')).members[self].reaction,'like')
+ const lockedReaction=await share(teacher.access,'reaction-lock',lock)
+ assert.equal(lockedReaction.members[self].reaction,'')
+ await share(participant.access,'reaction',{key:'like'},{},403)
+ await share(teacher.access,'reaction',{key:'like'},{},403)
+ await share(teacher.access,'reaction-lock',{...lock,locked:false})
+ await share(participant.access,'reaction',{key:'like'})
+ await share(participant.access,'reaction',{key:''})
  const layout={mode:0,boxes:[[0,0,50,60],...Array(8).fill(null)],order:Array(9).fill(4)}
  await share(participant.access,'layout',layout,{},403)
  await share(teacher.access,'layout',{...layout,boxes:[[0,0,101,100]]},{},400)
@@ -183,3 +195,4 @@ try{
  await post('info',{id:room.id},404);await post('list',{},401)
  console.log('PASS')
 }finally{if(child.exitCode===null)await stop();unlinkSync(DB);rmdirSync(dir)}
+

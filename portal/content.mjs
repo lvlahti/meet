@@ -19,6 +19,8 @@ const fail=status=>{throw Object.assign(Error(),{status})}
 const polls=new Map()
 const capabilities=['audio','video','desktop','documents','board']
 const layouts=new Map()
+const reactionPolicies=new Map()
+const reactions=new Set(['like','dislike','heart','laugh','thanks','angry','think','surprise','fire','party'])
 export function grant(room,role,config={},member=key(),name=''){
  const defaults=Object.fromEntries(capabilities.map(k=>[k,config['rights.'+k]===true]))
  const rights=Object.fromEntries(capabilities.map(k=>[k,role!=='participant'||defaults[k]]))
@@ -72,6 +74,7 @@ function clear(map,id){
 }
 setInterval(()=>{
  for(const [id,l] of layouts)if(l.until<Date.now())layouts.delete(id)
+ for(const [id,p] of reactionPolicies)if(p.until<Date.now())reactionPolicies.delete(id)
  for(const [id,p] of polls)if(p.until<Date.now())polls.delete(id)
  for(const [k,v] of grants)if(v.until<Date.now())grants.delete(k)
  for(const m of [active,pending])for(const [id,f] of m)if(f.until<Date.now())clear(m,id)
@@ -96,9 +99,25 @@ export async function content(req,res,read,send){
   layouts.set(id,layout)
   return send({rev:layout.rev})
  }
- if(cmd==='rights'||cmd==='rights-set'||cmd==='board-request'||cmd==='screen-request'){
+ if(['rights','rights-set','board-request','screen-request','reaction','reaction-lock'].includes(cmd)){
   if(typeof args.endpoint==='string'&&/^[a-z0-9_-]{1,100}$/i.test(args.endpoint))g.endpoint=args.endpoint
   const peers=[...grants.values()].filter(x=>x.room===id&&x.version===g.version&&x.until>Date.now())
+  let policy=reactionPolicies.get(id)
+  if(!policy||policy.version!==g.version)policy={version:g.version,locked:new Set()}
+  if(cmd==='reaction-lock'){
+   if(!g.host)fail(403)
+   if(!reactions.has(args.key)||typeof args.locked!=='boolean')fail(400)
+   if(args.locked){
+    policy.locked.add(args.key)
+    for(const x of peers)if(x.reaction===args.key)x.reaction=''
+   }else policy.locked.delete(args.key)
+   policy.until=g.until;reactionPolicies.set(id,policy)
+  }
+  if(cmd==='reaction'){
+   if(args.key!==''&&!reactions.has(args.key))fail(400)
+   if(policy.locked.has(args.key))fail(403)
+   g.reaction=args.key
+  }
   if(cmd==='rights-set'){
    if(!g.host)fail(403)
    const {targets,permission,enabled}=args
@@ -129,8 +148,8 @@ export async function content(req,res,read,send){
   }
   const members={},layout=layouts.get(id)
   for(const x of peers)members[x.member]={role:x.host?'host':x.write?'presenter':'participant',rights:x.rights,endpoint:x.endpoint,
-   requestName:g.host&&x.screenUntil>Date.now()?x.name:undefined,screenRequested:(x===g||g.host)&&x.screenUntil>Date.now()}
-  return send({self:g.member,members,layout:layout?.version===g.version&&layout?.until>Date.now()?layout:null,boardRequest:g.host?Math.max(0,...peers.map(x=>x.boardRequest||0)):0})
+   reaction:x.reaction||'',requestName:g.host&&x.screenUntil>Date.now()?x.name:undefined,screenRequested:(x===g||g.host)&&x.screenUntil>Date.now()}
+  return send({self:g.member,members,locked:[...policy.locked],layout:layout?.version===g.version&&layout?.until>Date.now()?layout:null,boardRequest:g.host?Math.max(0,...peers.map(x=>x.boardRequest||0)):0})
  }
  if(cmd.startsWith('poll-'))return send(survey(cmd,g,token,args))
  const f=active.get(id),p=pending.get(id),mine=f?.owner===token
