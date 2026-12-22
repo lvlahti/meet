@@ -1,13 +1,13 @@
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 import assert from 'node:assert/strict'
-import {mkdtempSync,unlinkSync,rmdirSync} from 'node:fs'
+import {mkdtempSync,unlinkSync,rmdirSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 const dir=mkdtempSync(join(tmpdir(),'meet-')),DB=join(dir,'test.sqlite'),origin='http://localhost:3186',password='test-credentials-123'
 let child,cookie=''
 async function start(){
- child=spawn(process.execPath,['server.mjs'],{env:{...process.env,DB,ORIGIN:origin,BIND:'127.0.0.1',ADMIN_PASSWORD:password,JWT_APP_ID:'meet',JWT_APP_SECRET:'x'.repeat(48),JITSI_DOMAIN:'example.org'},stdio:['ignore','pipe','inherit']})
+ child=spawn(process.execPath,['server.mjs'],{env:{...process.env,MEET_EXCHANGE:dir,DB,ORIGIN:origin,BIND:'127.0.0.1',ADMIN_PASSWORD:password,JWT_APP_ID:'meet',JWT_APP_SECRET:'x'.repeat(48),JITSI_DOMAIN:'example.org'},stdio:['ignore','pipe','inherit']})
  await once(child.stdout,'data')
 }
 async function stop(){const end=once(child,'exit');child.kill();await end}
@@ -86,10 +86,16 @@ try{
  assert.equal(self,JSON.parse(Buffer.from(participant.video.jwt.split('.')[1],'base64url')).context.user.id)
  assert.deepEqual(Object.values(members[self].rights),Array(5).fill(false))
  const change={targets:[self],permission:'documents',enabled:true}
+ const layout={mode:0,boxes:[[0,0,50,60],...Array(8).fill(null)],order:Array(9).fill(4)}
+ await share(participant.access,'layout',layout,{},403)
+ await share(teacher.access,'layout',{...layout,boxes:[[0,0,101,100]]},{},400)
+ await share(teacher.access,'layout',layout)
+ assert.deepEqual((await share(participant.access,'rights')).layout.boxes,layout.boxes)
  const request=await share(participant.access,'screen-request')
  assert.equal(request.members[self].screenRequested,true)
  assert.equal(request.members[self].rights.desktop,false)
  assert.equal((await share(teacher.access,'rights')).members[self].screenRequested,true)
+ assert.equal((await share(teacher.access,'rights')).members[self].requestName,'مهدی')
  for(const enabled of [false,true,false]){
   const result=await share(teacher.access,'rights-set',{...change,permission:'desktop',enabled})
   assert.equal(result.members[self].screenRequested,false)
@@ -140,6 +146,27 @@ try{
  await share(teacher.access,'control',{key,time:20,playing:false})
  assert.equal((await share(participant.access,'status')).time,20)
  await share(teacher.access,'stop',{key})
+ const viewer=await post('join',{id:sample.id,guest:true,name:'viewer'})
+ await share(teacher.access,'rights-set',change)
+ const pdf=await share(participant.access,'start',{name:'sample.pdf',size:4})
+ const h={'x-meet-file':pdf.key,'x-meet-offset':'0'}
+ await share(participant.access,'chunk','test',h)
+ await share(participant.access,'finish',{},h)
+ for(const n of [1,2])writeFileSync(join(dir,pdf.key,'page-'+n+'.jpg'),String(n))
+ writeFileSync(join(dir,pdf.key,'done'),'2')
+ await share(participant.access,'finish',{},h)
+ await share(viewer.access,'view',{...pdf,page:2},{},403)
+ await share(teacher.access,'control',{...pdf,page:2})
+ await share(participant.access,'control',{...pdf,scroll:0.6,mark:{x:0.5,y:0.5,text:'note'}})
+ const status=await share(viewer.access,'status')
+ assert.equal(status.page,2);assert.equal(status.scroll,0.6);assert.equal(status.marks[0].text,'note')
+ await share(teacher.access,'control',{...pdf,free:true})
+ assert.equal(await share(viewer.access,'view',{...pdf,page:1}),'1')
+ await share(viewer.access,'control',{...pdf,page:1},{},403)
+ assert.equal((await share(viewer.access,'status')).page,2)
+ await share(participant.access,'control',{...pdf,free:false})
+ await share(viewer.access,'view',{...pdf,page:1},{},403)
+ await share(teacher.access,'stop',pdf)
  assert.equal(await share(participant.access,'status'),null)
  assert.equal(JSON.parse(Buffer.from(participant.video.jwt.split('.')[1],'base64url')).context.user.name,'مهدی')
  assert.equal((await post('join',{id:sample.id,name:' teacher ',password})).role,'host')

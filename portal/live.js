@@ -165,6 +165,49 @@ function workspace(page,store,conf){
  for(const event of triggers)document.addEventListener(event,remember,true)
  portals.observe(document.body,{childList:true})
  root.append(head,desk)
+ const host=ticket.role==='host'
+ root.classList.toggle('meet-viewer',!host)
+ picker.disabled=!host
+ let zoom=-1,sharedLayout,layoutTimer,layoutPending,posting=false,layoutReceived=false
+ function maximize(k){
+ zoom=k
+ page.classList.toggle('meet-max',k!==-1)
+ panels.forEach((p,i)=>{
+ p.classList.toggle('meet-zoom',i===k)
+ const b=p.querySelector('.meet-zoom-button')
+ b.textContent=k===i?'↙':'⛶'
+ b.title=k===i?t('بازگشت به کلاس','Restore'):t('تمام‌صفحه برای من','Full screen for me')
+ b.setAttribute('aria-label',b.title+' '+names[i])
+ place(i)
+ })
+ fit()
+ }
+ function escapeZoom(e){
+ if(zoom>=0&&e.key==='Escape'){e.preventDefault();e.stopPropagation();maximize(-1)}
+ }
+ document.addEventListener('keydown',escapeZoom,true)
+ function publishLayout(){
+ if(!host||mobile||!ticket.access||disposed)return
+ layoutPending={mode:picker.selectedIndex,boxes:names.map((_,k)=>k===5?null:boxes[k]?.slice()||null),order:panels.map(p=>Number(p.style.zIndex)||2)}
+ clearTimeout(layoutTimer);layoutTimer=setTimeout(sendLayout,120)
+ }
+ async function sendLayout(){
+ if(posting||disposed||!layoutPending)return
+ const value=layoutPending;layoutPending=null;posting=true
+ try{const {rev}=await rpc('layout',value);sharedLayout={...value,rev}}
+ catch{notice(t('چیدمان ارسال نشد','Layout could not be shared'))}
+ finally{posting=false;if(layoutPending)sendLayout()}
+ }
+ function receiveLayout(layout){
+ if(!layoutReceived){layoutReceived=true;if(!layout&&host)publishLayout()}
+ if(!layout||posting||layoutPending||layout.rev<=(sharedLayout?.rev||0)||desk.querySelector('.moving'))return
+ sharedLayout=layout
+ if(mobile)return
+ picker.selectedIndex=layout.mode;savedKey='layout-'+layout.mode
+ boxes=structuredClone(layout.boxes);z=Math.max(5,...layout.order)
+ panels.forEach((p,k)=>{p.style.zIndex=layout.order[k];place(k)})
+ fit()
+ }
  let boxes=[],z=5,mobile=false,savedKey='',activeMobile=1
  const save=()=>{if(!mobile)prefs[savedKey]=boxes;prefs.mode=picker.selectedIndex;try{localStorage.setItem(cacheKey,JSON.stringify(prefs))}catch{}}
  let nativeSlot=7,previousSpecial=false
@@ -173,20 +216,24 @@ function workspace(page,store,conf){
  if(blocked(k))return
  menu.hidden=true
  if(k===5)return openGroups()
+ if(!host&&!mobile){
+ if(!boxes[k]&&zoom===-1)maximize(k)
+ return
+ }
  if(mobile){activeMobile=k;render()}
  else{
  const defaults={1:[0,0,68,74],6:[6,7,64,75],7:[10,8,68,82],8:[20,12,35,70]}
  boxes[k]??=slots()[k]||defaults[k]||[5,6,44,56]
- place(k);panels[k].onpointerdown();save()
+ place(k);panels[k].onpointerdown();save();publishLayout()
  }
  }
  function hidePanel(k){
  if(k===8)requestedPoll=false
  if((k===3||k===8)&&store.getState()['features/chat']?.isOpen)store.dispatch({type:'CLOSE_CHAT'})
- if(k===1){docMenu.hidden=true;if(media?.pause&&!media.paused)media.pause()}
+ if(k===1&&media?.pause&&!media.paused)media.pause()
  if(mobile){activeMobile=-1;render();menu.hidden=false;return}
  if(boxes[k])slots()[k]=boxes[k].slice()
- boxes[k]=null;place(k);save()
+ if(zoom===k)maximize(-1);boxes[k]=null;place(k);save();publishLayout()
  if(panels.every(p=>p.hidden))menu.hidden=false
  }
  const panels=names.map((name,k)=>{
@@ -194,7 +241,7 @@ function workspace(page,store,conf){
  h.append(node('span','','⠿'),node('b','',name))
  a.append(h,body);desk.append(a)
  const front=()=>{if(z>=120){panels.slice().sort((a,b)=>a.style.zIndex-b.style.zIndex).forEach((p,i)=>p.style.zIndex=2+i*2);z=12}a.style.zIndex=z+=2;if(k===1||k===7)fit()}
- a.onpointerdown=front
+ a.onpointerdown=e=>{if(host&&zoom<0&&!e?.target?.closest('button,input,select,textarea'))front()}
  const close=button('×',()=>hidePanel(k))
  close.title=t('بستن پنل','Close panel')
  close.setAttribute('aria-label',close.title+' '+name)
@@ -203,15 +250,16 @@ function workspace(page,store,conf){
  actions.title=t('اتاق‌های گروهی و مدیریت کاربران','Breakout rooms and user management')
  h.append(actions)
  }
- if(k===1){
- const focus=button('⛶',()=>{picker.selectedIndex=picker.selectedIndex===4?0:4;render();openPanel(1)})
- focus.title=t('نمای تمرکز','Focus')
- h.append(focus)
- }
- h.append(close)
+ const focus=button('⛶',()=>maximize(zoom===k?-1:k))
+ focus.className='meet-zoom-button'
+ focus.title=t('تمام‌صفحه برای من','Full screen for me')
+ focus.setAttribute('aria-label',focus.title+' '+name)
+ close.hidden=!host
+ h.append(focus,close)
  if(!blocked(k)){
  const add=button(name,()=>{
  openPanel(k)
+ if(k===1&&mine('documents'))pickFile()
  if(k===7)startBoard()
  if(k===8)openPolls()
  if(k===6&&!screenStream&&shareMode()==='ready')toggleScreenShare()
@@ -220,7 +268,7 @@ function workspace(page,store,conf){
  menu.append(add)
  }
  const heading=a.firstChild
-heading.title=en?'Drag to move. Hold Alt to disable snapping.':'برای جابه‌جایی بکشید؛ برای حرکت آزاد Alt را نگه دارید'
+if(host)heading.title=en?'Drag to move. Hold Alt to disable snapping.':'برای جابه‌جایی بکشید؛ برای حرکت آزاد Alt را نگه دارید'
 for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  const handle=dir?document.createElement('div'):heading
  if(dir){
@@ -228,7 +276,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
   a.append(handle)
  }
  handle.onpointerdown=e=>{
-  if(mobile||!e.isPrimary||e.button!==0||e.target.closest('button'))return
+  if(!host||zoom>=0||mobile||!e.isPrimary||e.button!==0||e.target.closest('button'))return
   e.preventDefault();front()
   handle.setPointerCapture(e.pointerId)
   const frame=desk.getBoundingClientRect(), rect=a.getBoundingClientRect()
@@ -278,7 +326,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
   handle.onlostpointercapture=()=>{
    handle.onpointermove=handle.onpointercancel=handle.onlostpointercapture=null
    guides.forEach(g=>g.remove())
-   a.classList.remove('moving');document.body.classList.remove('adjusting');save()
+   a.classList.remove('moving');document.body.classList.remove('adjusting');save();publishLayout()
   }
  }
 }
@@ -287,18 +335,64 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  })
  const [people,stage,cameras,chat,notes,groups,screenBox,boardBox]=panels.map(p=>p.children[1])
  let presenting=['host','presenter'].includes(ticket.role)
- const docBar=node('div','meet-docbar'),docMenu=node('div','meet-docmenu'),file=node('input')
+ const docBar=node('div','meet-docbar'),file=node('input')
  const screen=node('video','meet-share'),empty=node('span','meet-empty',t('هنوز محتوایی به اشتراک گذاشته نشده','No content shared'))
  screen.autoplay=true;screen.muted=true;screen.playsInline=true
- docMenu.hidden=true;file.type='file';file.hidden=true
+ file.type='file';file.hidden=true
  const docName=node('bdi'),pageNum=node('bdi'),info=node('span','meet-progress')
- const back=button('‹',()=>control({page:currentFile.page-1})),forward=button('›',()=>control({page:currentFile.page+1}))
+ const pages=node('div','meet-pages'),paper=node('div','meet-paper')
+ pages.hidden=true;pages.append(paper);stage.append(pages)
+ let privatePage,scrollTimer,localScrollUntil=0,marksKey='',controls=Promise.resolve()
+ const manages=doc=>!!doc&&(doc.mine||host&&doc.docs)
+ const browsing=doc=>doc?.docs&&doc.free&&!manages(doc)
+ const free=button('',()=>control({free:!currentFile.free}))
+ const annotate=button(t('یادداشت','Text'),()=>annotate.setAttribute('aria-pressed',String(annotate.getAttribute('aria-pressed')!=='true')))
+ const clearMarks=button(t('پاک کردن','Clear'),()=>control({onPage:currentFile.page,clear:true}))
+ const back=button('‹',()=>turn(-1)),forward=button('›',()=>turn(1))
+ function turn(delta){
+ const doc=currentFile
+ if(!doc)return
+ if(manages(doc))control({page:doc.page+delta})
+ else if(browsing(doc)){privatePage=Math.max(1,Math.min(doc.pages,(privatePage||doc.page)+delta));revision++;poll()}
+ }
+ function syncScroll(){
+ if(!currentFile?.docs||browsing(currentFile)||Date.now()<localScrollUntil)return
+ const y=currentFile.scroll*Math.max(0,pages.scrollHeight-pages.clientHeight)
+ if(Math.abs(y-pages.scrollTop)>1)pages.scrollTop=y
+ }
+ pages.onscroll=()=>{
+ const doc=currentFile
+ if(!doc?.docs||browsing(doc))return
+ if(!manages(doc)){syncScroll();return}
+ const height=pages.scrollHeight-pages.clientHeight
+ if(height<=0||Math.abs(pages.scrollTop-height*doc.scroll)<1.5)return
+ const scroll=pages.scrollTop/height
+ localScrollUntil=Date.now()+600;clearTimeout(scrollTimer)
+ scrollTimer=setTimeout(()=>{if(currentFile===doc||currentFile?.key===doc.key&&currentFile.page===doc.page)control({onPage:doc.page,scroll})},100)
+ }
+ paper.onclick=e=>{
+ if(!manages(currentFile)||!currentFile.docs)return
+ const rect=paper.getBoundingClientRect()
+ const text=annotate.getAttribute('aria-pressed')==='true'?prompt(t('متن یادداشت','Annotation text')):''
+ if(text===null)return
+ control({onPage:currentFile.page,mark:{x:(e.clientX-rect.left)/rect.width,y:(e.clientY-rect.top)/rect.height,text:text.slice(0,160)}})
+ }
+ function drawMarks(doc){
+ const id=JSON.stringify(doc.marks)
+ if(id===marksKey)return
+ marksKey=id
+ paper.querySelectorAll('span').forEach(el=>el.remove())
+ for(const mark of doc.marks||[]){
+ const el=node('span','',mark.text);el.dir='auto'
+ el.style.left=mark.x*100+'%';el.style.top=mark.y*100+'%';paper.append(el)
+ }
+ }
  back.title=t('صفحهٔ قبل','Previous page');forward.title=t('صفحهٔ بعد','Next page')
  const stopFile=button(t('توقف','Stop'),()=>rpc('stop',{key:currentFile.key}).then(poll).catch(report))
- docBar.append(docName,back,pageNum,forward,stopFile)
+ docBar.append(docName,back,pageNum,forward,free,annotate,clearMarks,stopFile)
  docBar.hidden=true;screen.hidden=true;info.hidden=true
  stage.classList.add('meet-stage')
- stage.append(empty,docBar,docMenu,file,info)
+ stage.append(empty,docBar,file,info)
  screenBox.classList.add('meet-stage');boardBox.classList.add('meet-stage')
  const screenHint=node('span','meet-empty',t('هنوز صفحه‌ای به اشتراک گذاشته نشده','No screen is shared'))
  const boardHint=node('span','meet-empty')
@@ -318,7 +412,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  }
  const launchBoard=button(t('باز کردن وایت‌برد','Open board'),startBoard)
  boardBox.append(launchBoard)
- const docButton=button('•••',()=>docMenu.hidden=!docMenu.hidden)
+ const docButton=button('•••',pickFile)
  docButton.title=t('افزودن محتوا','Add content')
  docButton.hidden=!presenting;panels[1].firstChild.insertBefore(docButton,panels[1].firstChild.lastChild)
  let currentFile,media,objectURL,screenStream,loading=false,busy=false,disposed=false,lastKey='',revision=0
@@ -332,19 +426,22 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  return action==='view'?res.blob():res.json()
  }
  function release(){
+ clearTimeout(scrollTimer);localScrollUntil=0;pages.hidden=true;paper.replaceChildren();marksKey=''
  if(media){media.onplay=media.onpause=media.onseeked=null;media.remove();media.removeAttribute('src');media.load?.();media=null}
  if(objectURL)URL.revokeObjectURL(objectURL)
  objectURL=null;lastKey=''
  }
  function control(data){
- if(!currentFile?.mine)return
+ if(!manages(currentFile))return
+ const key=currentFile.key
  revision++
- rpc('control',{key:currentFile.key,...data}).then(poll).catch(report)
+ controls=controls.then(()=>rpc('control',{key,...data})).then(()=>poll()).catch(report)
  }
  function updateStage(){
  screen.hidden=!screenStream
   screenHint.hidden=!!screenStream
  empty.hidden=!!media
+ choose.hidden=!!media||!mine('documents')||busy
  docBar.hidden=!currentFile
  }
  async function poll(){
@@ -354,11 +451,15 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  try{
  const doc=await rpc('status')
  if(disposed||before!==revision)return
+ if(!browsing(doc)||currentFile?.key!==doc.key)privatePage=null
+ if(browsing(doc))privatePage??=doc.page
+ if(doc&&doc.key!==currentFile?.key&&host&&!boxes[1]&&!mobile)openPanel(1)
  currentFile=doc
  if(!doc){release();updateStage();return}
- const key=doc.key+':'+doc.page
+ const shown=privatePage||doc.page
+ const key=doc.key+':'+shown
  if(key!==lastKey){
- const blob=await rpc('view',{key:doc.key})
+ const blob=await rpc('view',{key:doc.key,page:shown})
  if(disposed||before!==revision)return
  release()
  media=node(doc.type.startsWith('image')?'img':doc.type.startsWith('video')?'video':'audio','meet-file')
@@ -368,14 +469,26 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  media.controls=true;media.playsInline=true
  if(doc.mine)media.onplay=media.onpause=media.onseeked=()=>control({time:media.currentTime,playing:!media.paused})
  }
- media.src=objectURL;stage.insertBefore(media,docBar);lastKey=key
+ if(doc.docs){
+ pages.hidden=false;paper.append(media)
+ media.onload=()=>{if(browsing(currentFile))pages.scrollTop=0;else syncScroll()}
+ }else stage.insertBefore(media,docBar)
+ media.src=objectURL;lastKey=key
  if(!busy)info.hidden=true
  }
  docName.textContent=doc.name
- pageNum.textContent=number(doc.page)+' / '+number(doc.pages)
+ pageNum.textContent=number(shown)+' / '+number(doc.pages)
  pageNum.hidden=doc.pages<2
- forward.hidden=back.hidden=!doc.mine||doc.pages<2
- back.disabled=doc.page<=1;forward.disabled=doc.page>=doc.pages
+ forward.hidden=back.hidden=(!manages(doc)&&!browsing(doc))||doc.pages<2
+ back.disabled=shown<=1;forward.disabled=shown>=doc.pages
+ free.hidden=annotate.hidden=clearMarks.hidden=!doc.docs||!manages(doc)
+ free.textContent=doc.free?t('بازگشت به نمایش هماهنگ','Resume sync'):t('مرور آزاد','Allow free browsing')
+ free.setAttribute('aria-pressed',String(!!doc.free))
+ if(doc.docs){
+ pages.style.overflowY=manages(doc)||doc.free?'auto':'hidden'
+ paper.style.cursor=manages(doc)?'crosshair':'default'
+ drawMarks(doc);syncScroll()
+ }
  stopFile.hidden=!doc.mine&&ticket.role!=='host'
  if(!doc.mine&&media.readyState>=1&&!panels[1].hidden){
  if(Math.abs(media.currentTime-doc.time)>2)media.currentTime=doc.time
@@ -386,7 +499,8 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  }catch(e){if(currentFile)report(e)}
  finally{loading=false}
  }
- const timer=ticket.access?setInterval(poll,2000):null
+ let pollPhase=0
+ const timer=ticket.access?setInterval(()=>{if(currentFile?.docs||++pollPhase%3===0)poll()},650):null
  poll()
  const share=button(names[6],toggleScreenShare)
  share.className='meet-share-action'
@@ -446,16 +560,17 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  await result
  }catch{notice(t('اجرای فرمان اشتراک ممکن نشد.','Unable to start or stop sharing.'))}
  }
- for(const [label,accept] of [
- [t('سند و اسلاید','Documents and slides'),'.pdf,.doc,.docx,.ppt,.pptx,.pps,.ppsx,.xls,.xlsx,.odt,.odp,.ods,.txt,.csv,.rtf'],
- [t('تصویر','Image'),'.jpg,.jpeg,.png,.webp,.gif'],
- [t('ویدیو','Video'),'.mp4,.webm,.m4v,.mov'],
- [t('صدا','Audio'),'.mp3,.m4a,.wav,.ogg']]){
- docMenu.append(button(label,()=>{docMenu.hidden=true;file.accept=accept;file.value='';file.click()}))
+ file.accept='.pdf,.doc,.docx,.ppt,.pptx,.pps,.ppsx,.xls,.xlsx,.odt,.odp,.ods,.txt,.csv,.rtf,.jpg,.jpeg,.png,.webp,.gif,.mp4,.webm,.m4v,.mov,.mp3,.m4a,.wav,.ogg'
+ function pickFile(){
+ if(!mine('documents')||busy)return
+ file.value='';file.click()
  }
+ const choose=button(t('انتخاب فایل','Choose file'),pickFile)
+ stage.insertBefore(choose,docBar)
  file.onchange=async()=>{
  const source=file.files[0]
  if(!source||busy)return
+ if(!file.accept.split(',').includes('.'+source.name.split('.').pop().toLowerCase()))return report(Error(t('این نوع فایل پشتیبانی نمی‌شود','Unsupported file type')))
  if(source.size>100*1024**2)return report(new Error(t('حداکثر حجم فایل ۱۰۰ مگابایت است','Maximum size is 100 MB')))
  busy=true;info.hidden=false;info.textContent=t('در حال بارگذاری…','Uploading…')
  try{
@@ -736,6 +851,7 @@ const groupApi=conf.getBreakoutRooms?.()
  function showChat(target){
  if(blocked(3))return
  if(mobile){activeMobile=3;render()}
+ else if(!host){if(panels[3].hidden)maximize(3)}
  else{boxes[3]??=[58,32,42,68];place(3);panels[3].style.zIndex=z+=2}
  switchTo(target);field.focus()
  }
@@ -747,7 +863,39 @@ const groupApi=conf.getBreakoutRooms?.()
  }
 const rightsNames={audio:t('میکروفون','Microphone'),video:t('دوربین','Camera'),desktop:names[6],documents:t('بارگذاری اسناد','Upload documents'),board:t('نوشتن روی وایت‌برد','Edit whiteboard')}
  let policy={members:{}},rightsBusy=false,boardRequest=Date.now()-10000
- const member=p=>p.local?policy.self:p.userContext?.id||conf.getParticipantById?.(p.id)?.getIdentity?.()?.user?.id
+ const member=p=>{
+ if(p.local)return policy.self
+ const remote=conf.getParticipantById?.(p.id)
+ const verified=[remote?.getIdentity?.()?.user?.id,p.userContext?.id].find(k=>k&&Object.hasOwn(policy.members,k))
+ if(verified)return verified
+ const advertised=remote?.getProperty?.('meetSession')
+ return advertised&&policy.members[advertised]?.endpoint===p.id?advertised:undefined
+ }
+ let announced=false
+ const requests=node('div','meet-screen-requests')
+ requests.hidden=true;requests.setAttribute('aria-live','polite');root.append(requests)
+ let requestSignature=''
+ function displayRequests(data){
+ if(!host)return
+ const entries=Object.entries(data.members).filter(([,x])=>x.screenRequested)
+ const signature=JSON.stringify(entries.map(([key])=>key))
+ if(signature===requestSignature)return
+ requestSignature=signature;requests.replaceChildren();requests.hidden=!entries.length
+ for(const [key,x] of entries){
+ const row=node('div')
+ row.append(node('bdi','',x.requestName||t('شرکت‌کننده','Participant')),node('span','',t('درخواست اشتراک صفحه','Screen sharing request')))
+ for(const enabled of [true,false])row.append(button(enabled?t('اجازه دادن','Allow'):t('رد','Decline'),async()=>{
+ if(row.inert)return
+ row.inert=true
+ try{
+ const result=await rpc('rights-set',{targets:[key],permission:'desktop',enabled})
+ applyRights(result)
+ if(enabled)notice(t('مجوز صادر شد. کاربر باید صفحه را انتخاب کند.','Approved. The user must choose a screen.'))
+ }catch{row.inert=false;notice(t('پاسخ ارسال نشد','Could not send response'))}
+ }))
+ requests.append(row)
+ }
+ }
  const profile=p=>Object.hasOwn(policy.members,member(p))?policy.members[member(p)]:undefined
  const permission=(p,k)=>profile(p)?.rights[k]??(role(p)<2||ticket.config?.['rights.'+k]===true)
  const mine=k=>permission({local:true},k)
@@ -762,12 +910,10 @@ const rightsNames={audio:t('میکروفون','Microphone'),video:t('دوربی�
  if(disposed)return
  const old=policy.members[policy.self],self=data.members[data.self]
  if(!self)return
- if(isHost()){
- for(const p of roster)if(!p.local&&data.members[member(p)]?.screenRequested&&!profile(p)?.screenRequested){
- notice(who(p)+t(' درخواست اشتراک صفحه دارد. روی نامش کلیک کنید.',' requested screen sharing. Click their name.'))
- }
- }
+ if(old?.screenRequested&&!self.screenRequested&&!self.rights.desktop)notice(t('درخواست رد شد یا زمان آن پایان یافت.','Request declined or expired.'))
  policy=data
+ receiveLayout(data.layout)
+ displayRequests(data)
  if(old){
  const changes=Object.keys(rightsNames).filter(k=>old.rights[k]!==self.rights[k])
  if(changes.length)notice(changes.map(k=>rightsNames[k]+(self.rights[k]?t(' فعال شد',' enabled'):t(' غیرفعال شد',' disabled'))).join(' · '))
@@ -784,7 +930,7 @@ const rightsNames={audio:t('میکروفون','Microphone'),video:t('دوربی�
  async function readRights(){
  if(!ticket.access||rightsBusy||disposed)return
  rightsBusy=true
- try{applyRights(await rpc('rights'))}
+ try{applyRights(await rpc('rights',{endpoint:conf.myUserId?.()||store.getState()['features/base/participants']?.local?.id}))}
  catch(err){if(!policy.self)notice(t('دسترسی‌ها دریافت نشد. دوباره وارد کلاس شوید.','Permissions unavailable. Rejoin the class.'))}
  finally{rightsBusy=false}
  }
@@ -797,11 +943,16 @@ const rightsNames={audio:t('میکروفون','Microphone'),video:t('دوربی�
  }
  function enforce(state,all,tracks){
  docButton.hidden=!mine('documents')
- if(docButton.hidden)docMenu.hidden=true
+ choose.hidden=docButton.hidden||!!media||busy
+ const hint=docButton.hidden?t('هنوز محتوایی به اشتراک گذاشته نشده','No content shared'):t('چه فایلی می‌خواهید ارائه کنید؟ سند، اسلاید، تصویر، ویدیو یا صدا','What would you like to share? Documents, slides, images, video or audio')
+ if(empty.textContent!==hint)empty.textContent=hint
  const board=page.querySelector('.excalidraw-wrapper')
  if(board&&board.inert===mine('board'))board.inert=!mine('board')
  const local=state['features/base/participants']?.local
  if(!local)return
+ if(!announced&&policy.self&&conf.setLocalParticipantProperty){
+ try{conf.setLocalParticipantProperty('meetSession',policy.self);announced=true}catch{}
+ }
  const av=state['features/av-moderation']||{}
  for(const k of ['audio','video','desktop']){
  if(!mine(k)){
@@ -1051,16 +1202,17 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  readRights()
  const pollTimer=ticket.access&&!blocked(8)?setInterval(surveyRequest,3000):null
  surveyRequest()
- const reset=button(t('بازنشانی چیدمان','Reset layout'),()=>{delete prefs[savedKey];menu.hidden=true;render()})
+ const reset=button(t('بازنشانی چیدمان','Reset layout'),()=>{delete prefs[savedKey];menu.hidden=true;render();publishLayout()})
+ reset.hidden=!host
  const theme=button(t('تغییر تم','Switch theme'),()=>{prefs.light=!prefs.light;page.classList.toggle('meet-light',!!prefs.light);save();menu.hidden=true})
  if(!blocked(0))menu.append(button(t('مدیریت کاربران','Manage users'),()=>{menu.hidden=true;store.dispatch({type:'PARTICIPANTS_PANE_OPEN'})}))
  menu.append(advanced,node('strong','meet-menu-label',t('چیدمان و ظاهر','Layout and theme')),reset,theme)
- const outside=e=>{if(!docMenu.contains(e.target)&&e.target!==docButton)docMenu.hidden=true;if(!head.contains(e.target))menu.hidden=true;if(!context.contains(e.target))context.hidden=true}
+ const outside=e=>{if(!head.contains(e.target))menu.hidden=true;if(!context.contains(e.target))context.hidden=true}
  document.addEventListener('pointerdown',outside)
  function place(k){
  const b=boxes[k],p=panels[k]
  if(k===5){p.hidden=true;return}
- p.hidden=!b||blocked(k)
+ p.hidden=(zoom>=0?k!==zoom:!b)||blocked(k)
  if(b)for(const [i,key] of ['left','top','width','height'].entries())p.style[key]=b[i]+'%'
  if(k===1||k===7)fit();if((k===3||k===8)&&store.getState()['features/chat']?.isOpen)dock()
  }
@@ -1075,7 +1227,8 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  function fit(){
  document.querySelectorAll('.meet-dropdown').forEach(alignPanel)
  if(store.getState()['features/chat']?.isOpen)dock()
- page.style.setProperty('--controls-start',(en?head.clientWidth-picker.offsetLeft:picker.offsetLeft+picker.offsetWidth)+10+'px')
+ const anchorButton=host?picker:more
+ page.style.setProperty('--controls-start',(en?head.clientWidth-anchorButton.offsetLeft:anchorButton.offsetLeft+anchorButton.offsetWidth)+10+'px')
  const space=page.querySelector('#videospace')
  if(!space||!root.isConnected)return
  page.classList.toggle('meet-special',previousSpecial&&!panels[nativeSlot].hidden)
@@ -1103,14 +1256,16 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  if(!written&&!store.getState()['features/chat']?.isOpen)boxes[8]=null
  }
  panels.forEach((p,k)=>{p.style.zIndex=k===1?'2':'4';place(k)})
- if(!mobile)save()
+ if(!mobile&&!host&&sharedLayout){boxes=structuredClone(sharedLayout.boxes);panels.forEach((p,k)=>{p.style.zIndex=sharedLayout.order[k];place(k)})}
+ if(!mobile&&host)save()
  fit()
  }
- picker.onchange=()=>{activeMobile=1;render()}
+ picker.onchange=()=>{if(host){activeMobile=1;render();publishLayout()}}
  page.append(root);page.classList.add('meet-live');page.classList.toggle('meet-light',!!prefs.light)
  render()
  const observer=new ResizeObserver(()=>{if(mobile!==(page.clientWidth<790))render();else fit()})
  observer.observe(page);observer.observe(stage);observer.observe(picker);observer.observe(chat);observer.observe(groups);observer.observe(boardBox);observer.observe(pollBox);observer.observe(pollSlot)
+ const scrollObserver=new ResizeObserver(syncScroll);scrollObserver.observe(pages);scrollObserver.observe(paper)
  const levelEvent=window.JitsiMeetJS?.events?.conference?.TRACK_AUDIO_LEVEL_CHANGED||'conference.audioLevelsChanged'
  const microphones=new Map(),voiceTimers=new Map()
  function statusIcon(kind,label,path){
@@ -1232,9 +1387,9 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  conf.off?.(colorEvent,receiveColor)
  conf.off?.(levelEvent,onLevel)
  for(const timer of voiceTimers.values())clearTimeout(timer)
- clearInterval(rightsTimer);clearTimeout(hideNotice);clearInterval(pollTimer);closeContent();portals.disconnect();menuResize.disconnect()
+ clearTimeout(layoutTimer);document.removeEventListener('keydown',escapeZoom,true);page.classList.remove('meet-max');clearInterval(rightsTimer);clearTimeout(hideNotice);clearInterval(pollTimer);closeContent();portals.disconnect();menuResize.disconnect()
  for(const event of triggers)document.removeEventListener(event,remember,true)
- observer.disconnect();document.removeEventListener('pointerdown',outside)
+ scrollObserver.disconnect();observer.disconnect();document.removeEventListener('pointerdown',outside)
  for(const {v} of tiles.values())v.srcObject=null
  root.remove();page.classList.remove('meet-live','meet-light')
  }}

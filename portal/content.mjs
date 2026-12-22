@@ -18,11 +18,12 @@ const key=()=>randomBytes(24).toString('hex')
 const fail=status=>{throw Object.assign(Error(),{status})}
 const polls=new Map()
 const capabilities=['audio','video','desktop','documents','board']
-export function grant(room,role,config={},member=key()){
+const layouts=new Map()
+export function grant(room,role,config={},member=key(),name=''){
  const defaults=Object.fromEntries(capabilities.map(k=>[k,config['rights.'+k]===true]))
  const rights=Object.fromEntries(capabilities.map(k=>[k,role!=='participant'||defaults[k]]))
  const token=key()
- grants.set(token,{member,defaults,rights,room:room.id,version:room.version,polls:!config.disablePolls,write:['host','presenter'].includes(role),host:role==='host',until:Date.now()+3600000})
+ grants.set(token,{member,name,defaults,rights,room:room.id,version:room.version,polls:!config.disablePolls,write:['host','presenter'].includes(role),host:role==='host',until:Date.now()+3600000})
  return token
 }
 function survey(cmd,g,token,args){
@@ -70,6 +71,7 @@ function clear(map,id){
  if(file){map.delete(id);rmSync(file.dir,{recursive:true,force:true})}
 }
 setInterval(()=>{
+ for(const [id,l] of layouts)if(l.until<Date.now())layouts.delete(id)
  for(const [id,p] of polls)if(p.until<Date.now())polls.delete(id)
  for(const [k,v] of grants)if(v.until<Date.now())grants.delete(k)
  for(const m of [active,pending])for(const [id,f] of m)if(f.until<Date.now())clear(m,id)
@@ -84,7 +86,18 @@ export async function content(req,res,read,send){
  for await(const chunk of req){size+=chunk.length;if(size>768*1024)fail(413);parts.push(chunk)}
  const data=Buffer.concat(parts)
  const args=cmd==='chunk'?{}:JSON.parse(data.toString())
+ if(cmd==='layout'){
+  if(!g.host)fail(403)
+  const {mode,boxes,order}=args
+  if(!Number.isInteger(mode)||mode<0||mode>4||!Array.isArray(boxes)||boxes.length!==9||
+   !boxes.every(b=>b===null||Array.isArray(b)&&b.length===4&&b.every(v=>Number.isFinite(v)&&v>=-0.001&&v<=100.001)&&b[2]>0&&b[3]>0&&b[0]+b[2]<=100.01&&b[1]+b[3]<=100.01)||
+   !Array.isArray(order)||order.length!==9||!order.every(n=>Number.isInteger(n)&&n>=0&&n<=160))fail(400)
+  const layout={mode,boxes,order,rev:(layouts.get(id)?.rev||0)+1,version:g.version,until:g.until}
+  layouts.set(id,layout)
+  return send({rev:layout.rev})
+ }
  if(cmd==='rights'||cmd==='rights-set'||cmd==='board-request'||cmd==='screen-request'){
+  if(typeof args.endpoint==='string'&&/^[a-z0-9_-]{1,100}$/i.test(args.endpoint))g.endpoint=args.endpoint
   const peers=[...grants.values()].filter(x=>x.room===id&&x.version===g.version&&x.until>Date.now())
   if(cmd==='rights-set'){
    if(!g.host)fail(403)
@@ -114,22 +127,25 @@ export async function content(req,res,read,send){
    if(g.rights.desktop)fail(409)
    if(!(g.screenUntil>Date.now()))g.screenUntil=Date.now()+120000
   }
-  const members={}
-  for(const x of peers)members[x.member]={role:x.host?'host':x.write?'presenter':'participant',rights:x.rights,
-   screenRequested:(x===g||g.host)&&x.screenUntil>Date.now()}
-  return send({self:g.member,members,boardRequest:g.host?Math.max(0,...peers.map(x=>x.boardRequest||0)):0})
+  const members={},layout=layouts.get(id)
+  for(const x of peers)members[x.member]={role:x.host?'host':x.write?'presenter':'participant',rights:x.rights,endpoint:x.endpoint,
+   requestName:g.host&&x.screenUntil>Date.now()?x.name:undefined,screenRequested:(x===g||g.host)&&x.screenUntil>Date.now()}
+  return send({self:g.member,members,layout:layout?.version===g.version&&layout?.until>Date.now()?layout:null,boardRequest:g.host?Math.max(0,...peers.map(x=>x.boardRequest||0)):0})
  }
  if(cmd.startsWith('poll-'))return send(survey(cmd,g,token,args))
  const f=active.get(id),p=pending.get(id),mine=f?.owner===token
  if(cmd==='status'){
  if(!f||f.until<Date.now())return send(null)
  if(mine)f.until=Date.now()+90000
- return send({key:f.key,mine,name:f.name,type:f.type,page:f.page,pages:f.pages,playing:f.playing,
+ return send({key:f.key,mine,docs:f.docs,free:!!f.free,scroll:f.scroll||0,marks:f.marks?.[f.page]||[],name:f.name,type:f.type,page:f.page,pages:f.pages,playing:f.playing,
  time:f.time+(f.playing?(Date.now()-f.at)/1000:0)})
  }
  if(cmd==='view'){
  if(!f||f.key!==args.key||f.until<Date.now())fail(404)
- const file=join(f.dir,f.docs?'page-'+f.page+'.jpg':'file')
+ const page=args.page??f.page
+ if(!Number.isInteger(page)||page<1||page>f.pages)fail(400)
+ if(page!==f.page&&!f.free&&!mine&&!g.host)fail(403)
+ const file=join(f.dir,f.docs?'page-'+page+'.jpg':'file')
  const info=lstatSync(file)
  if(!info.isFile())fail(404)
  res.setHeader('Content-Type',f.type)
@@ -170,8 +186,22 @@ export async function content(req,res,read,send){
  }
  if(!f||f.key!==args.key||!mine&&!g.host)fail(403)
  if(cmd==='stop'){clear(active,id);return send({})}
- if(cmd==='control'&&mine){
- if(Number.isInteger(args.page)&&args.page>=1&&args.page<=f.pages)f.page=args.page
+ if(cmd==='control'&&(mine||f.docs&&g.host)){
+ if(f.docs){
+  if(args.onPage!==undefined&&args.onPage!==f.page)fail(409)
+  if(typeof args.free==='boolean')f.free=args.free
+  if(Number.isFinite(args.scroll))f.scroll=Math.max(0,Math.min(1,args.scroll))
+  if(args.clear&&f.marks)delete f.marks[f.page]
+  if(args.mark){
+   const {x,y,text}=args.mark
+   if(![x,y].every(v=>Number.isFinite(v)&&v>=0&&v<=1)||typeof text!=='string'||text.length>160)fail(400)
+   f.marks??={}
+   const marks=f.marks[f.page]??=[]
+   marks.push({x,y,text})
+   if(marks.length>40)marks.shift()
+  }
+ }
+ if(Number.isInteger(args.page)&&args.page>=1&&args.page<=f.pages){f.page=args.page;f.scroll=0}
  if(Number.isFinite(args.time)&&args.time>=0){f.time=args.time;f.playing=args.playing===true;f.at=Date.now()}
  return send({})
  }

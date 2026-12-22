@@ -101,7 +101,7 @@ http.createServer(async(req,res)=>{
   const member=randomBytes(16).toString('hex'),video=ticket(r,u,member)
   if(video)db.prepare('INSERT INTO visits VALUES (?,?,?,?)').run(id,Date.now(),u.role,Number(b.guest===true&&!b.manager))
   const config=mergeSettings(defaults().config,r.config)
-  return send({role:u.role,access:video?grant(r,u.role,config,member):null,displayName:u.name,name:r.name,config,video})
+  return send({role:u.role,access:video?grant(r,u.role,config,member,u.name):null,displayName:u.name,name:r.name,config,video})
  }
  if(b.manager===true){
   if(!manager)fail(401)
