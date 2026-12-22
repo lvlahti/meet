@@ -40,7 +40,7 @@ export function grant(room,role,config={},member=key(),name=''){
  const defaults=Object.fromEntries(capabilities.map(k=>[k,config['rights.'+k]===true]))
  const rights=Object.fromEntries(capabilities.map(k=>[k,role!=='participant'||defaults[k]]))
  const token=key()
- grants.set(token,{member,name,defaults,rights,room:room.id,version:room.version,polls:!config.disablePolls,write:['host','presenter'].includes(role),host:role==='host',until:Date.now()+3600000})
+ grants.set(token,{member,name,defaults,rights,originalHost:role==='host',room:room.id,version:room.version,polls:!config.disablePolls,write:['host','presenter'].includes(role),host:role==='host',until:Date.now()+3600000})
  return token
 }
 function survey(cmd,g,token,args){
@@ -88,7 +88,10 @@ function clear(map,id){
  if(file){map.delete(id);rmSync(file.dir,{recursive:true,force:true})}
 }
 setInterval(()=>{
- for(const [id,v] of resources)if(v.until<Date.now())resources.delete(id)
+ for(const [id,v] of resources){
+  if(v.voice&&Date.now()-v.voice.at>1800)delete v.voice
+  if(v.until<Date.now())resources.delete(id)
+ }
  for(const [k,f] of library)if(f.until<Date.now())clear(library,k)
  for(const [id,l] of layouts)if(l.until<Date.now())layouts.delete(id)
  for(const [id,p] of reactionPolicies)if(p.until<Date.now())reactionPolicies.delete(id)
@@ -99,13 +102,70 @@ setInterval(()=>{
 export async function content(req,res,read,send){
  const token=req.headers['x-meet-access'],g=grants.get(token)
  if(!g||g.until<Date.now())fail(403)
- const id=g.room,r=read(id)
+ const r=read(g.room)
  if(!r||r.active===false||r.version!==g.version)fail(403)
  const cmd=req.headers['x-meet-action']
  const parts=[];let size=0
  for await(const chunk of req){size+=chunk.length;if(size>768*1024)fail(413);parts.push(chunk)}
  const data=Buffer.concat(parts)
  const args=cmd==='chunk'?{}:JSON.parse(data.toString())
+ const base=g.room,scope=req.headers['x-meet-group']||''
+ let lobby=resources.get(base)
+ if(!lobby||lobby.version!==g.version||lobby.until<Date.now()){
+ lobby={version:g.version,until:g.until,links:[],questions:[],team:[],note:'',title:r.name,locked:false}
+ resources.set(base,lobby)
+ }
+ lobby.until=Math.max(lobby.until,g.until)
+ const rooms=lobby.rooms??=new Map()
+ if(cmd==='group-list'){
+ if(!g.host)fail(403)
+ if(!Array.isArray(args.rooms)||args.rooms.length>100||!args.rooms.every(a=>typeof a.id==='string'&&/^[\w.-]{1,160}$/.test(a.id)&&Array.isArray(a.members)&&a.members.every(m=>typeof m==='string')))fail(400)
+ for(const [name,group] of rooms)if(!args.rooms.some(a=>a.id===name)){
+ const uid=group.uid
+ for(const map of [active,pending])clear(map,uid)
+ for(const [k,f] of library)if(f.room===uid)clear(library,k)
+ for(const map of [resources,layouts,polls,reactionPolicies])map.delete(uid)
+ rooms.delete(name)
+ }
+ for(const a of args.rooms)rooms.set(a.id,{uid:rooms.get(a.id)?.uid||base+':'+key(),members:new Set(a.members)})
+ return send({})
+ }
+ if(cmd==='announce'){
+ if(!g.host)fail(403)
+ if(args.stop){if(lobby.voice?.owner===token)delete lobby.voice;return send({})}
+ if(!rooms.size||typeof args.pcm!=='string'||args.pcm.length!==10924||!/^[A-Za-z0-9+/]{10923}=$/.test(args.pcm)||Buffer.from(args.pcm,'base64').length!==8192)fail(400)
+ let stream=lobby.voice
+ if(stream&&Date.now()-stream.at<1800&&stream.owner!==token)fail(409)
+ if(!stream||stream.owner!==token||Date.now()-stream.at>1800)stream=lobby.voice={owner:token,session:key(),chunks:[],seq:0}
+ stream.at=Date.now()
+ stream.chunks.push({seq:++stream.seq,pcm:args.pcm})
+ if(stream.chunks.length>5)stream.chunks.shift()
+ return send({})
+ }
+ if(cmd==='listen'){
+ const v=lobby.voice
+ if(!v||Date.now()-v.at>1800||v.owner===token)return send(null)
+ const sender=grants.get(v.owner)
+ if(!sender?.host||sender.until<Date.now())return send(null)
+ const groupOf=m=>[...rooms.values()].find(x=>x.members.has(m))
+ if(groupOf(sender.member)===groupOf(g.member))return send(null)
+ return send({session:v.session,name:sender.name,chunks:v.chunks.filter(c=>v.session!==args.session||c.seq>args.seq)})
+ }
+ if(cmd==='role'){
+ if(!g.host||!['host','presenter','participant'].includes(args.role))fail(403)
+ const target=[...grants.values()].find(x=>x.room===base&&x.member===args.member&&x.version===g.version&&x.until>Date.now())
+ if(!target||target===g||target.originalHost)fail(403)
+ target.host=args.role==='host';target.write=args.role!=='participant'
+ for(const k of capabilities)target.rights[k]=target.write||target.defaults[k]
+ target.screenUntil=0;target.boardRequest=0
+ if(!target.rights.documents)for(const map of [pending,active])if(grants.get(map.get(base)?.owner)===target)clear(map,base)
+ return send({})
+ }
+ const group=rooms.get(scope)
+ if(scope&&!group?.members.has(g.member))fail(403)
+ if(!scope&&[...rooms.values()].some(x=>x.members.has(g.member))&&!['ending-read','ending'].includes(cmd))fail(403)
+ const id=scope?group.uid:base
+ const canShare=g.write||!!scope
  let space=resources.get(id)
  if(!space||space.version!==g.version||space.until<Date.now()){
   space={version:g.version,until:g.until,links:[],questions:[],team:[],note:'',title:r.name,locked:false}
@@ -117,7 +177,7 @@ export async function content(req,res,read,send){
  if(cmd==='ending'){
   if(!g.host)fail(403)
   const ending=args.cancel?null:{message:textField(args.message),url:args.url?safeLink(args.url):''}
-  for(const peer of grants.values())if(peer.room===id&&peer.version===g.version)peer.ending=ending
+  for(const peer of grants.values())if(peer.room===base&&peer.version===g.version)peer.ending=ending
   return send(ending)
  }
  if(cmd==='download'||cmd==='file-remove'){
@@ -145,7 +205,7 @@ export async function content(req,res,read,send){
    list.push({id:key(),name:g.name,text:textField(args.text)})
    if(list.length>100)list.shift()
   }else if(op){
-   if(!g.write)fail(403)
+   if(!canShare)fail(403)
    if(op==='note')space.note=args.text===''?'':textField(args.text,5000)
    else if(op==='link'){
     if(space.links.length>=40)fail(409)
@@ -160,6 +220,27 @@ export async function content(req,res,read,send){
   return send({title:space.title,slug:r.slug||id,locked:space.locked,note:space.note,links:space.links,questions:space.questions,
    team:g.write?space.team:[],files:files().map(x=>({key:x.key,name:x.name,size:x.size,mine:x.owner===token}))})
  }
+ if(cmd==='web-panel'){
+ const panels=space.panels??=[]
+ if(args.op){
+ const panel=panels.find(x=>x.id===args.id)
+ if(args.op==='add'){
+ if(!canShare||!scope&&!g.rights.documents||panels.length>=8)fail(403)
+ const offset=panels.length%6*3
+ panels.push({id:key(),owner:g.member,url:safeLink(args.url),box:[4+offset,4+offset,56,60]})
+ }else{
+ if(!panel||!g.host&&panel.owner!==g.member&&!(scope&&args.op==='move'))fail(403)
+ if(args.op==='remove')panels.splice(panels.indexOf(panel),1)
+ else if(args.op==='url')panel.url=safeLink(args.url)
+ else if(args.op==='move'){
+ const b=args.box
+ if(!Array.isArray(b)||b.length!==4||!b.every(n=>Number.isFinite(n)&&n>=0&&n<=100)||b[2]<5||b[3]<5||b[0]+b[2]>100.01||b[1]+b[3]>100.01)fail(400)
+ panel.box=b
+ }else fail(400)
+ }
+ }
+ return send(panels)
+ }
  if(cmd==='board-view'){
   const {room,x,y,w,h,locked}=args
   if(typeof room!=='string'||!room||room.length>200)fail(400)
@@ -171,7 +252,7 @@ export async function content(req,res,read,send){
   return send(space.boardView?.room===room?space.boardView:null)
  }
  if(cmd==='layout'){
-  if(!g.host)fail(403)
+  if(!g.host&&!scope)fail(403)
   const {mode,boxes,order}=args
   if(!Number.isInteger(mode)||mode<0||mode>4||!Array.isArray(boxes)||boxes.length!==9||
    !boxes.every(b=>b===null||Array.isArray(b)&&b.length===4&&b.every(v=>Number.isFinite(v)&&v>=-0.001&&v<=100.001)&&b[2]>0&&b[3]>0&&b[0]+b[2]<=100.01&&b[1]+b[3]<=100.01)||
@@ -182,7 +263,7 @@ export async function content(req,res,read,send){
  }
  if(['rights','rights-set','board-request','screen-request','reaction','reaction-lock'].includes(cmd)){
   if(typeof args.endpoint==='string'&&/^[a-z0-9_-]{1,100}$/i.test(args.endpoint))g.endpoint=args.endpoint
-  const peers=[...grants.values()].filter(x=>x.room===id&&x.version===g.version&&x.until>Date.now())
+  const peers=[...grants.values()].filter(x=>x.room===base&&x.version===g.version&&x.until>Date.now()&&(!scope||group.members.has(x.member)))
   let policy=reactionPolicies.get(id)
   if(!policy||policy.version!==g.version)policy={version:g.version,locked:new Set()}
   if(cmd==='reaction-lock'){
@@ -220,7 +301,7 @@ export async function content(req,res,read,send){
    }
   }
   if(cmd==='board-request'){
-   if(!g.rights.board)fail(403)
+   if(!scope&&!g.rights.board)fail(403)
    g.boardRequest=Date.now()
   }
   if(cmd==='screen-request'){
@@ -228,11 +309,11 @@ export async function content(req,res,read,send){
    if(!(g.screenUntil>Date.now()))g.screenUntil=Date.now()+120000
   }
   const members={},layout=layouts.get(id)
-  for(const x of peers)members[x.member]={role:x.host?'host':x.write?'presenter':'participant',rights:x.rights,endpoint:x.endpoint,
+  for(const x of peers)members[x.member]={originalHost:x.originalHost,role:x.host?'host':x.write?'presenter':'participant',rights:scope?{...x.rights,desktop:true,board:true,documents:true,audio:true,video:true}:x.rights,endpoint:x.endpoint,
    reaction:x.reaction||'',requestName:g.host&&x.screenUntil>Date.now()?x.name:undefined,screenRequested:(x===g||g.host)&&x.screenUntil>Date.now()}
-  return send({self:g.member,members,title:space.title,locked:[...policy.locked],layout:layout?.version===g.version&&layout?.until>Date.now()?layout:null,boardRequest:g.host?Math.max(0,...peers.map(x=>x.boardRequest||0)):0})
+  return send({panels:space.panels||[],self:g.member,members,title:space.title,locked:[...policy.locked],layout:layout?.version===g.version&&layout?.until>Date.now()?layout:null,boardRequest:g.host?Math.max(0,...peers.map(x=>x.boardRequest||0)):0})
  }
- if(cmd.startsWith('poll-'))return send(survey(cmd,g,token,args))
+ if(cmd.startsWith('poll-'))return send(survey(cmd,scope?{...g,room:id,write:true}:g,token,args))
  const f=active.get(id),p=pending.get(id),mine=f?.owner===token
  if(cmd==='status'){
  if(!f||f.until<Date.now())return send(null)
@@ -255,7 +336,7 @@ export async function content(req,res,read,send){
  const stream=createReadStream(file)
  stream.on('error',()=>res.destroy());res.on('close',()=>stream.destroy());return stream.pipe(res)
  }
- if(!g.rights.documents)fail(403)
+ if(!scope&&!g.rights.documents)fail(403)
  if(cmd==='start'){
  const ext=String(args.name).split('.').pop().toLowerCase()
  if(!Object.hasOwn(types,ext)&&!docs.includes(ext))fail(415)

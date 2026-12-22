@@ -452,3 +452,20 @@ body:has(.meet-live.meet-light,.premeeting-screen[data-light=true]) :is(.setting
 .meet-board #videospace .meet-board-pan:not([hidden]){position:absolute;inset:0;z-index:120;touch-action:none;cursor:grab;pointer-events:auto}
 .meet-board #videospace .meet-board-pan:active{cursor:grabbing}
 .meet-board .excalidraw-wrapper[inert] :is(.App-menu,.layer-ui__wrapper){visibility:hidden!important}
+.meet-room .meet-role-label{display:block;padding:6px 8px;border-radius:6px}
+.meet-room .meet-role-target{background:var(--hover);color:var(--accent)}
+.meet-room .meet-user[draggable=true],.meet-room .meet-web .meet-h{cursor:grab}
+.meet-room .meet-group-row bdi[role=button]{cursor:pointer;flex:1}
+.meet-room .meet-group-row bdi[aria-expanded]::before{content:"⌄";margin-inline-end:6px}
+.meet-room .meet-group-row bdi[aria-expanded=false]::before{content:"›"}
+.meet-room .meet-web{overflow:hidden;background:var(--bg)}
+.meet-room .meet-web .meet-h bdi{flex:1;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.meet-room .meet-web a{color:var(--accent);padding:4px}
+.meet-room .meet-web :is(iframe,video){width:100%;flex:1;min-height:0;border:0;object-fit:contain}
+.meet-room .meet-web audio{width:100%;margin:auto}
+.meet-room.meet-viewer .meet-web .edge{display:block!important}
+.meet-room .meet-web.meet-zoom{inset:0!important;width:100%!important;height:100%!important;z-index:142!important}
+.meet-room .meet-head>.meet-announce{font-size:13px;background:var(--hover);color:var(--accent);max-width:18vw;white-space:nowrap;overflow:hidden}
+.meet-room .meet-room-tabs{display:flex;flex:none;gap:4px;padding:4px 8px;border-bottom:1px solid var(--line)}
+.meet-room .meet-room-tabs button{flex:1;min-height:30px;color:var(--muted);font-size:13px}
+.meet-room .meet-room-tabs button[aria-pressed=true]{background:var(--hover);color:var(--accent)}

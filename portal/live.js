@@ -1,4 +1,4 @@
-/* Live classroom. The existing conference remains the sole owner of media and permissions. */
+/* Live classroom. Announcements reuse the active Jitsi microphone with explicit host consent. */
 (() => {
 'use strict'
 const id=location.pathname.slice(1).replace(/\/$/,'')
@@ -77,7 +77,11 @@ function workspace(page,store,conf){
   {width:360,order:['microphone','camera','desktop']},
   {width:0,order:['microphone','camera','desktop']}
  ]})
- const cacheKey='meet.workspace.2.'+id
+ const groupApi=conf.getBreakoutRooms?.()
+ const conferenceName=conf.getName?.()||''
+ const joinedGroup=groupApi?.isBreakoutRoom?.()||Object.values(store.getState()['features/breakout-rooms']?.rooms||{}).some(r=>r.id===conferenceName&&!r.isMainRoom)
+ const scope=joinedGroup?conferenceName:''
+ const cacheKey='meet.workspace.2.'+id+(scope?'.'+scope:'')
  let prefs={}
  try{prefs=JSON.parse(localStorage.getItem(cacheKey))||{}}catch{}
  prefs.light??=localStorage.theme==='light'
@@ -92,7 +96,7 @@ function workspace(page,store,conf){
  if(picker.selectedIndex<0)picker.selectedIndex=0
  menu.hidden=true
  const more=button('•••',()=>{
- if(more.hidden||(!host&&!presenting))return
+ if(more.hidden||(!editable()&&!presenting))return
  reactionList.hidden=soundMenu.hidden=classMenu.hidden=deviceMenu.hidden=true
  menu.hidden=!menu.hidden
  menu.style.left=Math.max(4,Math.min(head.clientWidth-menu.offsetWidth-4,more.offsetLeft-8))+'px'
@@ -172,8 +176,9 @@ function workspace(page,store,conf){
  return {left:b.top,top:innerWidth-b.right,right:b.bottom,bottom:innerWidth-b.left,width:b.height,height:b.width}
  }
  function pointer(e){return rotated()?[e.clientY,innerWidth-e.clientX]:[e.clientX,e.clientY]}
- const host=ticket.role==='host'
- root.classList.toggle('meet-viewer',!host)
+ let host=ticket.role==='host'
+ const editable=()=>host||!!scope
+ root.classList.toggle('meet-viewer',!editable())
  picker.disabled=!host
  let zoom=-1,sharedLayout,layoutTimer,layoutPending,posting=false,layoutReceived=false
  function maximize(k){
@@ -194,7 +199,7 @@ function workspace(page,store,conf){
  }
  document.addEventListener('keydown',escapeZoom,true)
  function publishLayout(){
- if(!host||!ticket.access||disposed)return
+ if(!editable()||!ticket.access||disposed)return
  layoutPending={mode:picker.selectedIndex,boxes:names.map((_,k)=>k===5?null:boxes[k]?.slice()||null),order:panels.map(p=>Number(p.style.zIndex)||2)}
  clearTimeout(layoutTimer);layoutTimer=setTimeout(sendLayout,120)
  }
@@ -207,7 +212,7 @@ function workspace(page,store,conf){
  }
  function receiveLayout(layout){
 
- if(!layoutReceived){layoutReceived=true;if(!layout&&host)publishLayout()}
+ if(!layoutReceived){layoutReceived=true;if(!layout&&editable())publishLayout()}
  if(!layout||posting||layoutPending||layout.rev<=(sharedLayout?.rev||0)||desk.querySelector('.moving'))return
  sharedLayout=layout
  picker.selectedIndex=layout.mode;savedKey='layout-'+layout.mode
@@ -216,14 +221,14 @@ function workspace(page,store,conf){
  fit()
  }
  let boxes=[],z=5,savedKey=''
- const save=()=>{if(host)prefs[savedKey]=boxes;prefs.mode=picker.selectedIndex;try{localStorage.setItem(cacheKey,JSON.stringify(prefs))}catch{}}
+ const save=()=>{if(editable())prefs[savedKey]=boxes;prefs.mode=picker.selectedIndex;try{localStorage.setItem(cacheKey,JSON.stringify(prefs))}catch{}}
  let nativeSlot=7,previousSpecial=false
  const slots=()=>prefs['positions-'+savedKey]??={}
  function openPanel(k){
  if(blocked(k))return
  menu.hidden=true
  if(k===5)return openGroups()
- if(!host){
+ if(!editable()){
  if(!boxes[k]&&zoom===-1)maximize(k)
  return
  }
@@ -237,14 +242,14 @@ function workspace(page,store,conf){
  if(k===1&&media?.pause&&!media.paused)media.pause()
  if(boxes[k])slots()[k]=boxes[k].slice()
  if(zoom===k)maximize(-1);boxes[k]=null;place(k);save();publishLayout()
- if(host&&panels.every(p=>p.hidden))menu.hidden=false
+ if(editable()&&panels.every(p=>p.hidden))menu.hidden=false
  }
  const panels=names.map((name,k)=>{
  const a=node('section','meet-panel'),h=node('div','meet-h'),body=node('div','meet-body')
  h.append(node('span','','⠿'),node('b','',name))
  a.append(h,body);desk.append(a)
  const front=()=>{if(z>=120){panels.slice().sort((a,b)=>a.style.zIndex-b.style.zIndex).forEach((p,i)=>p.style.zIndex=2+i*2);z=12}a.style.zIndex=z+=2;if(k===1||k===7)fit()}
- a.onpointerdown=e=>{if(host&&zoom<0&&!e?.target?.closest('button,input,select,textarea'))front()}
+ a.onpointerdown=e=>{if(editable()&&zoom<0&&!e?.target?.closest('button,input,select,textarea'))front()}
  const close=button('×',()=>hidePanel(k))
  close.title=t('بستن پنل','Close panel')
  close.setAttribute('aria-label',close.title+' '+name)
@@ -257,11 +262,11 @@ function workspace(page,store,conf){
  focus.className='meet-zoom-button'
  focus.title=t('تمام‌صفحه برای من','Full screen for me')
  focus.setAttribute('aria-label',focus.title+' '+name)
- close.hidden=!host
+ close.hidden=!editable()
  h.append(focus,close)
  if(!blocked(k)){
  const add=button(name,()=>{
- if(!host&&!canPresent(k))return
+ if(!editable()&&!canPresent(k))return
  openPanel(k)
  if(k===1&&mine('documents'))pickFile()
  if(k===7)startBoard()
@@ -280,7 +285,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
   a.append(handle)
  }
  handle.onpointerdown=e=>{
-  if(!host||zoom>=0||!e.isPrimary||e.button!==0||e.target.closest('button'))return
+  if(!editable()||zoom>=0||!e.isPrimary||e.button!==0||e.target.closest('button'))return
   e.preventDefault();front()
   handle.setPointerCapture(e.pointerId)
   const frame=bounds(desk), rect=bounds(a),origin=pointer(e)
@@ -611,7 +616,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  info.hidden=false;info.textContent=error.message||t('خطا در نمایش محتوا','Could not display content')
  }
  async function rpc(action,args={},headers={}){
- const res=await fetch('/info',{method:'POST',headers:{'Content-Type':args instanceof Blob?'application/octet-stream':'application/json','X-Meet-Action':action,'X-Meet-Access':ticket.access,...headers},
+ const res=await fetch('/info',{method:'POST',headers:{'Content-Type':args instanceof Blob?'application/octet-stream':'application/json',...(scope?{'X-Meet-Group':scope}:{}),'X-Meet-Action':action,'X-Meet-Access':ticket.access,...headers},
  body:args instanceof Blob?args:JSON.stringify(args)})
  if(!res.ok)throw Object.assign(Error(res.status===403?t('دسترسی ارائه پایان یافته یا مجاز نیست','Presentation access expired or denied'):res.status===422?t('تبدیل سند ممکن نشد. فایل بدون رمز تا ۲۰۰ صفحه انتخاب کنید.','Choose an unprotected file up to 200 pages'):t('نمایش محتوا ممکن نشد','Content unavailable')),{status:res.status})
  return action==='view'||action==='download'?res.blob():res.json()
@@ -646,7 +651,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  if(browsing(doc))privatePage??=doc.page
  if(doc&&doc.key!==currentFile?.key){scale=1;mode='fit';personalZoom=false;lastView='';tools.value='point';tools.onchange()}
  if(currentFile?.free&&!doc?.free){personalZoom=false;lastView=''}
- if(doc&&doc.key!==currentFile?.key&&host&&!boxes[1])openPanel(1)
+ if(doc&&doc.key!==currentFile?.key&&editable()&&!boxes[1])openPanel(1)
  currentFile=doc
  if(!doc){release();updateStage();return}
  const shown=privatePage||doc.page
@@ -814,8 +819,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  screen.meetTrack?.detach?.(screen);screen.srcObject=null;page.classList.remove('meet-special','meet-board')
  if(!changingRoom&&currentFile?.mine)rpc('stop',{key:currentFile.key}).catch(()=>{})
  }
-const groupApi=conf.getBreakoutRooms?.()
- const groupForm=node('form','meet-group-form'),groupInput=node('input'),groupList=node('div','meet-group-list')
+const groupForm=node('form','meet-group-form'),groupInput=node('input'),groupList=node('div','meet-group-list')
  const groupNotice=node('small'),groupAuto=button(t('تقسیم خودکار','Auto assign'),()=>assignGroups())
  groupNotice.setAttribute('role','status')
  groupInput.placeholder=t('نام اتاق جدید','New room name');groupInput.maxLength=80
@@ -825,14 +829,55 @@ const groupApi=conf.getBreakoutRooms?.()
  groups.hidden=true
  panels[5].hidden=true
  const peopleTitle=panels[0].querySelector('.meet-h b')
- const backToUsers=button(t('کاربران','Users'),()=>{setGroupMode(false);refresh(store.getState())})
- panels[0].firstChild.insertBefore(backToUsers,peopleTitle.nextSibling)
- backToUsers.hidden=true
+ const roomTabs=node('div','meet-room-tabs')
+ const userTab=button(names[0],()=>{setGroupMode(false);refresh(store.getState())})
+ const roomTab=button(t('گروه‌ها','Groups'),()=>{setGroupMode(true);refresh(store.getState())})
+ roomTabs.append(userTab,roomTab);roomTabs.hidden=true
+ panels[0].firstChild.after(roomTabs)
  let groupMode=false,hadRooms=false,dragging=null
+ let roleDrag=null
+ function roleTarget(el,index){
+ if(!index||!isHost())return
+ el.ondragover=e=>{if(roleDrag){e.preventDefault();e.dataTransfer.dropEffect='move';el.classList.add('meet-role-target')}}
+ el.ondragleave=()=>el.classList.remove('meet-role-target')
+ el.ondrop=async e=>{
+ el.classList.remove('meet-role-target')
+ if(!roleDrag||!isHost())return
+ e.preventDefault()
+ const p=roleDrag;roleDrag=null
+ if(p.local||!profile(p)||profile(p).originalHost||role(p)===index-1)return
+ const next=['','host','presenter','participant'][index],before=role(p)
+ if(index===1&&!confirm(t('دسترسی کامل میزبان داده شود؟','Grant full host access?')))return
+ try{
+ if(index===1&&!conf.grantOwner||before===0&&!conf.revokeOwner)throw Error()
+ await rpc('role',{member:member(p),role:next})
+ try{
+ if(index===1)await conf.grantOwner(p.id)
+ else if(before===0)await conf.revokeOwner(p.id)
+ }catch(err){await rpc('role',{member:member(p),role:['host','presenter','participant'][before]});throw err}
+ await readRights()
+ }catch{notice(t('تغییر نقش انجام نشد','Role change failed'))}
+ }
+ }
+ let groupSignature='',savingGroups=false
+ const folded=new Set()
+ async function syncGroups(){
+ if(!host||!ticket.access||savingGroups||disposed||!canManage())return
+ const list=roomList()
+ if(!list.some(r=>r.isMainRoom))return
+ const rooms=list.filter(r=>!r.isMainRoom).map(r=>({id:r.id,members:Object.values(r.participants||{}).map(p=>p.userContext?.id).filter(m=>typeof m==='string')}))
+ const signature=JSON.stringify(rooms)
+ if(signature===groupSignature)return
+ savingGroups=true
+ try{await rpc('group-list',{rooms});groupSignature=signature}
+ catch{groupNotice.textContent=t('همگام‌سازی اتاق‌ها انجام نشد','Room sync failed')}
+ finally{savingGroups=false}
+ }
  const userRows=new Map()
  function setGroupMode(on){
- groupMode=on;people.hidden=on;groups.hidden=!on;backToUsers.hidden=!on
- peopleTitle.textContent=names[on?5:0]
+ groupMode=on;people.hidden=on;groups.hidden=!on;roomTabs.hidden=!on&&!hadRooms
+ userTab.setAttribute('aria-pressed',String(!on));roomTab.setAttribute('aria-pressed',String(on))
+ peopleTitle.textContent=names[0]
  prevRoster='';groupHash='';finishDrag()
  }
  function finishDrag(){
@@ -919,6 +964,10 @@ const groupApi=conf.getBreakoutRooms?.()
  for(const r of rooms){
  const card=node('section','meet-group'),line=node('div','meet-group-row'),members=Object.values(r.participants||{}).filter(p=>!p.isHidden).sort((a,b)=>compareNames(a.displayName,b.displayName)||compareNames(a.jid,b.jid))
  const label=node('bdi','',roomName(r)+' · '+number(members.length))
+ label.tabIndex=0;label.setAttribute('role','button')
+ label.setAttribute('aria-expanded',String(!folded.has(r.id)))
+ label.onclick=()=>{if(folded.has(r.id))folded.delete(r.id);else folded.add(r.id);groupHash='';updateGroups()}
+ label.onkeydown=e=>{if(e.key==='Enter'||e.key===' ')label.click()}
  line.append(label);card.append(line)
  if(manage)dropZone(card,r)
  if(current===r.id)line.append(node('small','',t('اینجا هستید','Current room')))
@@ -939,7 +988,7 @@ const groupApi=conf.getBreakoutRooms?.()
  recall();changeGroup('removeBreakoutRoom',r.jid)
  }))
  }
- for(const p of members){
+ for(const p of folded.has(r.id)?[]:members){
  const pid=p.jid?.split('/').pop()||p.id
  const local=p.jid&&p.jid===conf.room?.myroomjid
  const person=roster.find(x=>local?x.local:x.id===pid||x.id===p.id||p.userContext?.id&&member(x)===p.userContext.id)
@@ -1107,6 +1156,13 @@ const rightsNames={audio:t('میکروفون','Microphone'),video:t('دوربی�
  if(!self)return
  if(old?.screenRequested&&!self.screenRequested&&!self.rights.desktop)notice(t('درخواست رد شد یا زمان آن پایان یافت.','Request declined or expired.'))
  policy=data
+ if(host!==(self.role==='host')){
+ host=self.role==='host';ticket.role=self.role
+ root.classList.toggle('meet-viewer',!editable());picker.disabled=!host;reset.hidden=!host
+ for(const panel of panels)panel.querySelector('.meet-h').lastElementChild.hidden=!editable()
+ more.hidden=false;rebuildMenus();prevRoster=''
+ }
+ renderWeb(data.panels||[])
  if(data.title&&title.textContent!==data.title)title.textContent=data.title
  paintReactions()
  receiveLayout(data.layout)
@@ -1592,6 +1648,7 @@ const face='<circle cx="12" cy="12" r="10"/>'
  deviceSelect(deviceMenu,kind+'input')
  const audio=kind==='audio'
  deviceMenu.append(button(audio?t('تنظیمات پیشرفته صدا','Advanced audio settings'):t('تنظیمات تصویر و پس‌زمینه','Video and background settings'),()=>nativePreferences(kind)))
+ if(audio&&host&&hadRooms)deviceMenu.append(button(sender?announce.textContent:t('اعلام همگانی به همهٔ اتاق‌ها','Broadcast to all rooms'),broadcast))
  if(audio)deviceMenu.append(button(t('تنظیمات بلندگو','Speaker settings'),openSound))
  popup(deviceMenu,b)
  }
@@ -1636,9 +1693,11 @@ const face='<circle cx="12" cy="12" r="10"/>'
  const soundArrow=tool(t('تنظیمات صدا','Sound settings'),arrow,openSound)
  const gain=node('input')
  gain.type='range';gain.min=0;gain.max=100;gain.value=100;gain.setAttribute('aria-label',t('صدای کلاس','Classroom volume'))
+ let receiver,playGain
  let silent=false
  const outputs=new Map()
  function syncSound(){
+ if(typeof playGain!=='undefined'&&playGain)syncVoiceVolume()
  const muted=silent||!Number(gain.value)
  speaker.classList.toggle('off',muted)
  speaker.title=muted?t('وصل صدای کلاس','Unmute classroom'):t('قطع صدای کلاس','Mute classroom')
@@ -1888,6 +1947,79 @@ const face='<circle cx="12" cy="12" r="10"/>'
  await load()
  }
 
+ const webPanels=new Map()
+ async function updateWeb(args){
+ try{const items=await rpc('web-panel',args);if(!disposed)renderWeb(items);return true}
+ catch{notice(t('پیوند ذخیره نشد. نشانی، ظرفیت و مجوز را بررسی کنید.','Check URL, permissions and panel limit.'));return false}
+ }
+ function editWeb(panel){
+ showDialog(panel?t('ویرایش پیوند','Edit link'):labels.links)
+ const field=node('input'),error=node('small')
+ field.type='url';field.dir='ltr';field.placeholder='https://';field.value=panel?.url||''
+ const submit=button(t('نمایش در کلاس','Show in room'),async()=>{
+ let url
+ try{url=new URL(field.value.trim());if(url.protocol!=='https:'||url.username||url.password)throw Error()}
+ catch{error.textContent=t('نشانی HTTPS معتبر وارد کنید','Enter a valid HTTPS URL');return}
+ submit.disabled=true
+ if(await updateWeb({op:panel?'url':'add',id:panel?.id,url:url.href}))modal.close()
+ else error.textContent=t('ذخیره نشد','Could not save')
+ submit.disabled=false
+ })
+ field.onkeydown=e=>{if(e.key==='Enter')submit.click()}
+ body.append(field,error,submit);field.focus()
+ }
+ function webMedia(url){
+ const u=new URL(url),direct=/\.(mp4|webm|mov|m4v|mp3|wav|ogg|m4a)$/i.test(u.pathname)
+ if(direct){
+ const v=node(/\.(mp3|wav|ogg|m4a)$/i.test(u.pathname)?'audio':'video')
+ v.controls=true;v.playsInline=true;v.preload='metadata';v.src=url;return v
+ }
+ const frame=node('iframe')
+ const video=u.hostname==='youtu.be'?u.pathname.slice(1):/^(www\.|m\.)?youtube\.com$/.test(u.hostname)?u.searchParams.get('v')||u.pathname.match(/^\/(?:shorts|embed)\/([\w-]+)/)?.[1]:null
+ if(video&&/^[\w-]{11}$/.test(video))url='https://www.youtube-nocookie.com/embed/'+video
+ if(/^(www\.)?vimeo\.com$/.test(u.hostname)&&/^\/\d+$/.test(u.pathname))url='https://player.vimeo.com/video'+u.pathname
+ frame.title=u.hostname;frame.allowFullscreen=true
+ frame.setAttribute('sandbox','allow-scripts allow-forms allow-presentation'+(new URL(url).origin===location.origin?'':' allow-same-origin'))
+ frame.referrerPolicy='strict-origin';frame.src=url
+ return frame
+ }
+ function renderWeb(items){
+ for(const [id,p] of webPanels)if(!items.some(x=>x.id===id)){p.el.remove();webPanels.delete(id)}
+ for(const item of items){
+ const edit=host||item.owner===policy.self,move=edit||!!scope
+ let p=webPanels.get(item.id)
+ if(!p||p.url!==item.url||edit!==p.edit){
+ p?.el.remove()
+ const el=node('section','meet-panel meet-web'),bar=node('div','meet-h'),title=node('bdi','',new URL(item.url).hostname)
+ const out=linkTo(item.url,'↗');out.title=t('باز کردن در تب جدید','Open in new tab')
+ const expand=button('⛶',()=>el.classList.toggle('meet-zoom'))
+ bar.append(title,out)
+ if(edit)bar.append(button(t('ویرایش','Edit'),()=>editWeb(item)))
+ bar.append(expand)
+ if(edit)bar.append(button('×',()=>updateWeb({op:'remove',id:item.id})))
+ el.append(bar,webMedia(item.url));desk.append(el);el.style.zIndex=++z
+ p={el,edit,url:item.url};webPanels.set(item.id,p)
+ p.place=b=>{p.box=b;['left','top','width','height'].forEach((key,i)=>el.style[key]=b[i]+'%')}
+ if(move)for(const dir of ['','n','s','w','e','nw','ne','sw','se']){
+ const grip=dir?node('div','edge '+dir+(dir.length===2?' corner':'')):bar
+ if(dir)el.append(grip)
+ grip.onpointerdown=e=>{
+ if(!e.isPrimary||e.button!==0||e.target.closest('a,button')||el.classList.contains('meet-zoom'))return
+ e.preventDefault();grip.setPointerCapture(e.pointerId);p.busy=true;el.style.zIndex=++z
+ const [x,y,w,h]=p.box,[u,v]=pointer(e),rect=bounds(desk)
+ const limit=(n,min,max)=>Math.max(min,Math.min(max,n))
+ grip.onpointermove=f=>{
+ const dx=(pointer(f)[0]-u)*100/rect.width,dy=(pointer(f)[1]-v)*100/rect.height
+ const l=dir.includes('w')?limit(x+dx,0,x+w-14):x,top=dir.includes('n')?limit(y+dy,0,y+h-14):y
+ p.place(dir?[l,top,dir.includes('e')?limit(w+dx,14,100-x):x+w-l,dir.includes('s')?limit(h+dy,14,100-y):y+h-top]:[limit(x+dx,0,100-w),limit(y+dy,0,100-h),w,h])
+ }
+ grip.onlostpointercapture=async()=>{grip.onpointermove=null;await updateWeb({op:'move',id:item.id,box:p.box});p.busy=false}
+ }
+ }
+ }
+ if(!p.busy)p.place(item.box)
+ }
+ }
  const controlsByIndex=new Map([...menu.querySelectorAll('[data-panel]')].map(b=>[Number(b.dataset.panel),b]))
  const presentationTools=new Map([[6,'desktop'],[1,'documents'],[7,'board']])
  function canPresent(k){
@@ -1909,15 +2041,16 @@ const face='<circle cx="12" cy="12" r="10"/>'
  if(allowed('desktop')&&(!presenting||!mine('desktop')))add(mine('desktop')?names[6]:t('درخواست اشتراک صفحه','Request screen sharing'),toggleScreenShare)
  if(!presenting&&mine('documents'))add(names[1],pickFile)
  if(!presenting&&mine('board'))add(names[7],startBoard)
- for(const key of ['files','links','qa','note'])add(labels[key],()=>resourcesView(key))
+ for(const key of ['qa','note'])add(labels[key],()=>resourcesView(key))
  }
  add(labels.info,()=>resourcesView('info'))
  add(t('خروج از اتاق','Exit room'),()=>{if(confirm(t('فقط خودتان از کلاس خارج می‌شوید. ادامه می‌دهید؟','Leave the class without ending it for others?')))window.APP.conference.hangup()})
  const controls=controlsByIndex
  menu.replaceChildren()
- if(!host){
+ if(!editable()){
  menu.hidden=true
  for(const k of presentationTools.keys())if(canPresent(k)&&controls.has(k))menu.append(controls.get(k))
+ if(presenting&&mine('documents'))menu.append(item(labels.links,()=>editWeb()))
  more.hidden=!menu.childElementCount
  return
  }
@@ -1926,13 +2059,13 @@ const face='<circle cx="12" cy="12" r="10"/>'
  group.append(summary,...children.filter(Boolean));menu.append(group)
  }
  const append=k=>{if(controls.has(k))menu.append(controls.get(k))}
- section(t('اشتراک‌گذاری','Share'),[6,1,7].map(k=>controls.get(k)))
+ section(t('اشتراک‌گذاری','Share'),[...([6,1,7].map(k=>controls.get(k))),item(labels.links,()=>editWeb())])
  section(t('یادداشت‌ها','Notes'),[controls.get(4),item(labels.note,()=>resourcesView('note'))])
  append(0);append(2);append(3)
- for(const key of ['files','links'])menu.append(item(labels[key],()=>resourcesView(key)))
+
  append(8)
- menu.append(item(labels.qa,()=>resourcesView('qa')),item(labels.stats,()=>localView('stats')),item(labels.phone,()=>localView('phone')))
- append(5);menu.append(...extraActions)
+ menu.append(item(labels.qa,()=>resourcesView('qa')))
+ if(!scope){append(5);menu.append(...extraActions)}else menu.append(item(t('تغییر تم','Switch theme'),()=>theme.click()))
  }
 
  picker.hidden=true
@@ -2039,6 +2172,90 @@ const face='<circle cx="12" cy="12" r="10"/>'
  for(const panel of [menu,reactionList,soundMenu,deviceMenu,classMenu])panel.dir=root.dir
  title.dir='auto'
 
+ const announce=button(t('توقف اعلام همگانی','Stop broadcast'),stopAnnouncement)
+ announce.className='meet-announce';announce.hidden=true
+ const ear=button('',()=>receiver?.resume())
+ ear.className='meet-announce';ear.hidden=true
+ head.insertBefore(announce,signal);head.insertBefore(ear,signal)
+ let sender,voiceNext=0,session='',voiceSeq=0,listening=false
+ function liveMic(){
+ return (store.getState()['features/base/tracks']||[]).find(tr=>tr.local&&tr.mediaType==='audio'&&!tr.muted&&!tr.jitsiTrack?.isMuted?.())?.jitsiTrack?.getOriginalStream?.()?.getAudioTracks().find(x=>x.enabled&&x.readyState==='live')
+ }
+ function stopAnnouncement(){
+ if(!sender)return
+ const last=sender;sender=null
+ last.processor.onaudioprocess=null;last.processor.disconnect();last.ctx.close()
+ announce.hidden=true
+ last.queue.finally(()=>rpc('announce',{stop:true}).catch(()=>{}))
+ }
+ async function broadcast(){
+ hideMenus()
+ if(sender)return stopAnnouncement()
+ if(!host||!hadRooms)return
+ const track=liveMic()
+ if(!track){notice(t('ابتدا میکروفون را روشن کنید','Unmute your microphone first'));return}
+ if(!confirm(t('صدای میکروفون برای همهٔ اتاق‌ها از طریق سرور کلاس پخش می‌شود. این اعلام رمزگذاری سرتاسری ندارد. شروع شود؟','Broadcast your microphone to all rooms through the class server? This announcement is not end-to-end encrypted.')))return
+ let ctx
+ try{
+ ctx=new AudioContext({sampleRate:16000})
+ const input=ctx.createMediaStreamSource(new MediaStream([track]))
+ const processor=ctx.createScriptProcessor(4096,1,1)
+ const run=sender={ctx,processor,track,queue:Promise.resolve(),pending:0}
+ announce.hidden=false
+ processor.onaudioprocess=e=>{
+ if(sender!==run)return
+ if(!host||!hadRooms||liveMic()!==track)return stopAnnouncement()
+ if(run.pending>=4)return
+ const samples=e.inputBuffer.getChannelData(0)
+ const bytes=Int16Array.from(samples,x=>Math.round(32767*Math.max(-1,Math.min(1,x))))
+ const pcm=btoa(String.fromCharCode(...new Uint8Array(bytes.buffer)))
+ run.pending++
+ run.queue=run.queue.then(()=>sender===run?rpc('announce',{pcm}):null).catch(()=>{
+ if(sender===run){stopAnnouncement();notice(t('پخش همگانی قطع شد','Broadcast interrupted'))}
+ }).finally(()=>run.pending--)
+ }
+ input.connect(processor);processor.connect(ctx.destination);await ctx.resume()
+ }catch{if(sender)stopAnnouncement();else ctx?.close();notice(t('پخش صدا ممکن نیست','Could not broadcast audio'))}
+ }
+ function syncVoiceVolume(){
+ if(!receiver)return
+ playGain.gain.value=silent?0:Number(gain.value)/100
+ if(receiver.setSinkId&&receiver.sinkId!==sink)receiver.setSinkId(sink).catch(()=>{})
+ }
+ async function listenVoice(){
+ if(listening||disposed||!ticket.access||!hadRooms&&!scope)return
+ listening=true
+ try{
+ const packet=await rpc('listen',{session,seq:voiceSeq})
+ if(disposed)return
+ if(!packet){ear.hidden=true;return}
+ if(packet.session!==session){session=packet.session;voiceSeq=0;voiceNext=0}
+ if(!packet.chunks.length)return
+ if(!receiver){
+ receiver=new AudioContext()
+ playGain=receiver.createGain();playGain.connect(receiver.destination);syncVoiceVolume()
+ }
+ ear.hidden=false
+ ear.textContent=receiver.state==='suspended'?t('پخش صدای میزبان','Play announcement'):t('اعلام همگانی · ','Broadcast · ')+packet.name
+ for(const c of packet.chunks){
+ if(c.seq<=voiceSeq)continue
+ voiceSeq=c.seq
+ const bytes=new Int16Array(Uint8Array.from(atob(c.pcm),x=>x.charCodeAt(0)).buffer)
+ const audio=receiver.createBuffer(1,bytes.length,16000)
+ audio.getChannelData(0).set(Float32Array.from(bytes,x=>x/32768))
+ const source=receiver.createBufferSource();source.buffer=audio;source.connect(playGain)
+ voiceNext=Math.max(receiver.currentTime+.035,voiceNext)
+ if(voiceNext>receiver.currentTime+1.6)continue
+ source.start(voiceNext);voiceNext+=audio.duration
+ }
+ }catch{ear.hidden=true}
+ finally{listening=false}
+ }
+ const voiceClock=setInterval(()=>{
+ if(sender&&(!host||!hadRooms||liveMic()!==sender.track))stopAnnouncement()
+ if(!scope&&!hadRooms){ear.hidden=true;return}
+ listenVoice()
+ },300)
  const levelEvent=window.JitsiMeetJS?.events?.conference?.TRACK_AUDIO_LEVEL_CHANGED||'conference.audioLevelsChanged'
  const microphones=new Map(),voiceTimers=new Map()
  function statusIcon(kind,label,path){
@@ -2072,6 +2289,7 @@ const face='<circle cx="12" cy="12" r="10"/>'
  const tracks=state['features/base/tracks']||[]
  const hasRooms=roomList().some(r=>!r.isMainRoom)
  if(hasRooms!==hadRooms){hadRooms=hasRooms;setGroupMode(hasRooms)}
+ syncGroups()
  paintToolbar(state,tracks);enforce(state,all,tracks);refreshContent(state,tracks)
  roster=all
  for(const p of all)known.set(p.id,who(p))
@@ -2079,16 +2297,23 @@ const face='<circle cx="12" cy="12" r="10"/>'
  const unmuted=new Set(tracks.filter(x=>x.mediaType==='audio'&&!x.muted&&!x.jitsiTrack?.isMuted?.()).map(x=>x.local?participants.local?.id:x.participantId))
  const micState=p=>ticket.access&&!permission(p,'audio')?'':unmuted.has(p.id)?'on':
  (ticket.access||!mod.audioModerationEnabled||p.role==='moderator'||(p.local?mod.audioUnmuteApproved:mod.audioWhitelist?.[p.id]))?'muted':''
- const hash=JSON.stringify(all.map(p=>[p.id,who(p),role(p),p.raisedHandTimestamp,reactionOf(p),profile(p)?.screenRequested,micState(p),canSend(state,p),conf.getParticipantById?.(p.id)?.getProperty?.('meetChatColor')]))
- if(hash!==prevRoster){
+ const hash=JSON.stringify(all.map(p=>[p.id,who(p),role(p),!!profile(p),isHost(),p.raisedHandTimestamp,reactionOf(p),profile(p)?.screenRequested,micState(p),canSend(state,p),conf.getParticipantById?.(p.id)?.getProperty?.('meetChatColor')]))
+ if(hash!==prevRoster&&!roleDrag){
  prevRoster=hash;people.replaceChildren();microphones.clear();userRows.clear()
  ;[t('صف نوبت','Raised hands'),t('میزبان','Hosts'),t('ارائه‌دهنده','Presenters'),t('شرکت‌کننده','Participants')].forEach((label,index)=>{
  const list=all.filter(p=>index===0?!!p.raisedHandTimestamp:!p.raisedHandTimestamp&&role(p)===index-1).sort((a,b)=>Number(a.raisedHandTimestamp||0)-Number(b.raisedHandTimestamp||0)||who(a).localeCompare(who(b),'fa')||String(a.id).localeCompare(String(b.id)))
- if(!list.length)return
- people.append(node('small','',label+' · '+number(list.length)))
+ if(!list.length&&(!isHost()||!index))return
+ const drop=node('small','meet-role-label',label+' · '+number(list.length))
+ roleTarget(drop,index);people.append(drop)
  for(const p of list){
  const row=node('div','meet-user')
  row.append(avatar(node('i'),p),node('bdi','',who(p)))
+ roleTarget(row,index)
+ if(isHost()&&!p.local&&profile(p)&&!profile(p).originalHost){
+ row.draggable=true
+ row.ondragstart=e=>{if(groupMode)return;roleDrag=p;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',who(p))}
+ row.ondragend=()=>{roleDrag=null;people.querySelectorAll('.meet-role-target').forEach(x=>x.classList.remove('meet-role-target'))}
+ }
  if(!p.local&&(canSend(state,p)||isHost()&&role(p)!==0)){
  row.tabIndex=0;row.setAttribute('role','button');row.setAttribute('aria-haspopup','true')
  row.oncontextmenu=e=>accessMenu(e,p,row)
@@ -2160,7 +2385,7 @@ const face='<circle cx="12" cy="12" r="10"/>'
  tile.classList.toggle('speaking',!!p.dominantSpeaker)
  }
  for(const [key,item] of tiles)if(!current.has(key)){item.v.srcObject=null;item.tile.remove();tiles.delete(key)}
- if(host&&newCamera&&!boxes[2]){
+ if(editable()&&newCamera&&!boxes[2]){
  const w=Math.min(42,Math.max(20,286/(desk.clientWidth||1100)*100))
  const h=Math.min(48,Math.max(22,(desk.clientWidth*w/160+58)/(desk.clientHeight||700)*100))
  boxes[2]=[1,99-h,w,h]
@@ -2177,6 +2402,7 @@ const face='<circle cx="12" cy="12" r="10"/>'
  restoreSounds()
  if(prefs.alerts===2)store.dispatch({type:'SET_NOTIFICATIONS_ENABLED',enabled:priorEnabled})
  if(mergedButtons&&store.getState()['features/toolbox']?.toolbarButtons===mergedButtons)store.dispatch({type:'SET_TOOLBAR_BUTTONS',toolbarButtons:originalButtons})
+ clearInterval(voiceClock);stopAnnouncement();receiver?.close();receiver=null
  soundObserver.disconnect();silent=false;gain.value=100;peerGain.clear();syncSound()
  clearInterval(viewTimer);if(modal.open)modal.close()
  conf.off?.(leftEvent,readEnding)

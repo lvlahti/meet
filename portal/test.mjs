@@ -85,6 +85,36 @@ try{
  const {self,members}=await share(participant.access,'rights')
  assert.equal(self,JSON.parse(Buffer.from(participant.video.jwt.split('.')[1],'base64url')).context.user.id)
  assert.deepEqual(Object.values(members[self].rights),Array(5).fill(false))
+ const groupHeaders={'x-meet-group':'team-a'}
+ const rooms=[{id:'team-a',members:[self]},{id:'team-b',members:[]}]
+ const link={op:'add',url:'https://example.org/file.mp4'}
+ await share(participant.access,'web-panel',link,{},403)
+ await share(teacher.access,'web-panel',{op:'add',url:'javascript:alert(1)'},{},400)
+ await share(participant.access,'role',{member:self,role:'host'},{},403)
+ for(const role of ['host','presenter','participant']){
+ await share(teacher.access,'role',{member:self,role})
+ assert.equal((await share(participant.access,'rights')).members[self].role,role)
+ }
+ await share(participant.access,'group-list',{rooms},{},403)
+ await share(teacher.access,'group-list',{rooms})
+ await share(participant.access,'rights',{},{},403)
+ await share(participant.access,'rights',{}, {'x-meet-group':'team-b'},403)
+ const [web]=await share(participant.access,'web-panel',link,groupHeaders)
+ await share(participant.access,'web-panel',{op:'move',id:web.id,box:[10,10,70,70]},groupHeaders)
+ assert.deepEqual((await share(participant.access,'rights',{},groupHeaders)).panels[0].box,[10,10,70,70])
+ assert.equal((await share(teacher.access,'rights')).panels.length,0)
+ const pcm=Buffer.alloc(8192).toString('base64')
+ await share(participant.access,'announce',{pcm},groupHeaders,403)
+ await share(teacher.access,'announce',{pcm})
+ assert.equal((await share(participant.access,'listen',{},groupHeaders)).chunks[0].pcm,pcm)
+ await share(teacher.access,'announce',{stop:true})
+ assert.equal(await share(participant.access,'listen',{},groupHeaders),null)
+ await share(participant.access,'start',{name:'team.pdf',size:1},groupHeaders)
+ await share(teacher.access,'group-list',{rooms:[]})
+ await share(participant.access,'rights',{},groupHeaders,403)
+ await share(teacher.access,'group-list',{rooms})
+ assert.equal((await share(participant.access,'rights',{},groupHeaders)).panels.length,0)
+ await share(teacher.access,'group-list',{rooms:[]})
  const change={targets:[self],permission:'documents',enabled:true}
  await share(participant.access,'resources',{op:'entry',locked:true},{},403)
  await share(teacher.access,'resources',{op:'entry',locked:true})
