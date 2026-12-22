@@ -194,7 +194,7 @@ function workspace(page,store,conf){
  }
  document.addEventListener('keydown',escapeZoom,true)
  function publishLayout(){
- if(!host||!ticket.access||disposed||prepared)return
+ if(!host||!ticket.access||disposed)return
  layoutPending={mode:picker.selectedIndex,boxes:names.map((_,k)=>k===5?null:boxes[k]?.slice()||null),order:panels.map(p=>Number(p.style.zIndex)||2)}
  clearTimeout(layoutTimer);layoutTimer=setTimeout(sendLayout,120)
  }
@@ -206,7 +206,7 @@ function workspace(page,store,conf){
  finally{posting=false;if(layoutPending)sendLayout()}
  }
  function receiveLayout(layout){
- if(prepared)return
+
  if(!layoutReceived){layoutReceived=true;if(!layout&&host)publishLayout()}
  if(!layout||posting||layoutPending||layout.rev<=(sharedLayout?.rev||0)||desk.querySelector('.moving'))return
  sharedLayout=layout
@@ -501,6 +501,108 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  }
  const launchBoard=button(t('باز کردن وایت‌برد','Open board'),startBoard)
  boardBox.append(launchBoard)
+ // Jitsi 11509 keeps the Excalidraw imperative API in Whiteboard's useRef.
+ // Inspect only the owning component chain, never the drawing data.
+ function findBoardAPI(wrapper){
+ const key=Object.keys(wrapper).find(k=>k.startsWith('__reactFiber$'))
+ for(let owner=wrapper[key];owner;owner=owner.return){
+ for(let hook=owner.memoizedState;hook;hook=hook.next){
+ const api=hook.memoizedState?.current
+ if(typeof api?.getAppState==='function'&&typeof api.updateScene==='function')return api
+ }
+ }
+ }
+ let boardAPI,boardWrapper,viewLocked=true,boardBusy=false,boardRoom='',lastBoard='',hostView,boardError=false
+ const panLayer=node('div','meet-board-pan')
+ const hands=new Map()
+ const lockView=button('',()=>{if(host){viewLocked=!viewLocked;paintBoardTools();syncBoard()}})
+ const zoomOut=button('−',()=>moveBoard(0,0,.8)),zoomIn=button('+',()=>moveBoard(0,0,1.25))
+ zoomOut.title=t('کوچک‌نمایی','Zoom out');zoomIn.title=t('بزرگ‌نمایی','Zoom in')
+ const boardTools=node('div','meet-board-tools')
+ boardTools.append(lockView,zoomOut,zoomIn)
+ panels[7].firstChild.children[1].after(boardTools)
+ boardTools.hidden=true
+ function paintBoardTools(){
+ const label=boardError?t('خطای همگام‌سازی','Sync error'):viewLocked?t('دنبال کردن میزبان','Follow host'):t('نمای آزاد','Free view')
+ if(lockView.textContent!==label)lockView.textContent=label
+ lockView.disabled=!host
+ lockView.title=host?(viewLocked?t('آزاد کردن نما','Unlock view'):t('قفل روی نمای من','Lock to my view')):label
+ lockView.setAttribute('aria-pressed',String(viewLocked))
+ zoomOut.hidden=zoomIn.hidden=!host&&viewLocked
+ panLayer.hidden=host||mine('board')||viewLocked
+ if(panLayer.hidden)hands.clear()
+ }
+ function readBoard(){
+ const s=boardAPI.getAppState(),z=s.zoom.value
+ return {room:boardRoom,locked:viewLocked,x:s.width/(2*z)-s.scrollX,y:s.height/(2*z)-s.scrollY,w:s.width/z,h:s.height/z}
+ }
+ function setBoard(x,y,z){
+ const s=boardAPI.getAppState()
+ z=Math.max(.1,Math.min(30,z))
+ const scrollX=s.width/(2*z)-x,scrollY=s.height/(2*z)-y
+ if(Math.abs(s.scrollX-scrollX)<.01&&Math.abs(s.scrollY-scrollY)<.01&&Math.abs(s.zoom.value-z)<.0001)return
+ boardAPI.updateScene({appState:{scrollX,scrollY,zoom:{...s.zoom,value:z}}})
+ }
+ function moveBoard(dx,dy,factor){
+ if(!boardAPI||!host&&viewLocked)return
+ const {x,y}=readBoard(),z=boardAPI.getAppState().zoom.value
+ setBoard(x-dx/z,y-dy/z,z*factor)
+ }
+ panLayer.onwheel=e=>{
+ e.preventDefault();e.stopPropagation()
+ moveBoard(0,0,e.deltaY>0?.88:1/.88)
+ }
+ panLayer.onpointerdown=e=>{
+ panLayer.setPointerCapture(e.pointerId);hands.set(e.pointerId,pointer(e))
+ }
+ panLayer.onpointermove=e=>{
+ if(!hands.has(e.pointerId))return
+ const [x,y]=hands.get(e.pointerId),[u,v]=pointer(e)
+ hands.set(e.pointerId,[u,v])
+ if(hands.size===1)moveBoard(u-x,v-y,1)
+ else if(hands.size===2){
+ const [a,b]=[...hands].find(([id])=>id!==e.pointerId)[1]
+ moveBoard((u-x)/2,(v-y)/2,Math.hypot(u-a,v-b)/Math.max(1,Math.hypot(x-a,y-b)))
+ }
+ }
+ panLayer.onlostpointercapture=panLayer.onpointercancel=panLayer.onpointerup=e=>hands.delete(e.pointerId)
+ async function syncBoard(){
+ if(disposed||boardBusy||!page.classList.contains('meet-board'))return
+ const wrapper=page.querySelector('.excalidraw-wrapper')
+ if(!wrapper)return
+ const room=store.getState()['features/whiteboard']?.collabDetails?.roomId||id
+ if(wrapper!==boardWrapper||room!==boardRoom){
+ boardWrapper=wrapper;boardRoom=room;boardAPI=null;hostView=null;lastBoard='';viewLocked=true;hands.clear()
+ }
+ boardTools.hidden=false
+ boardBusy=true
+ try{
+ boardAPI??=findBoardAPI(wrapper)
+ if(!boardAPI)throw Error('Whiteboard API not ready')
+ const s=boardAPI.getAppState()
+ if(!s.width||!s.height)return
+ const readonly=!host&&!mine('board')
+ if(readonly&&panLayer.parentNode!==wrapper.parentNode)wrapper.after(panLayer)
+ if(host){
+ const view=readBoard(),signature=JSON.stringify(view)
+ if(signature!==lastBoard){
+ await rpc('board-view',view)
+ lastBoard=signature
+ }
+ }else{
+ hostView=await rpc('board-view',{room})
+ if(disposed||!wrapper.isConnected)return
+ viewLocked=hostView?.locked??true
+ if(hostView&&viewLocked){
+ const current=boardAPI.getAppState()
+ setBoard(hostView.x,hostView.y,Math.min(current.width/hostView.w,current.height/hostView.h))
+ }
+ }
+ boardError=false
+ }catch{boardError=true}
+ finally{boardBusy=false;if(!disposed)paintBoardTools()}
+ }
+ const boardClock=setInterval(syncBoard,host?180:380)
  const docButton=button('•••',pickFile)
  docButton.title=t('افزودن محتوا','Add content')
  docButton.hidden=!presenting;panels[1].firstChild.insertBefore(docButton,panels[1].firstChild.lastChild)
@@ -1043,7 +1145,7 @@ const rightsNames={audio:t('میکروفون','Microphone'),video:t('دوربی�
  const hint=docButton.hidden?t('هنوز محتوایی به اشتراک گذاشته نشده','No content shared'):t('چه فایلی می‌خواهید ارائه کنید؟ سند، اسلاید، تصویر، ویدیو یا صدا','What would you like to share? Documents, slides, images, video or audio')
  if(empty.textContent!==hint)empty.textContent=hint
  const board=page.querySelector('.excalidraw-wrapper')
- if(board&&board.inert===mine('board'))board.inert=!mine('board')
+ if(board&&board.inert!==(!host&&!mine('board')))board.inert=!host&&!mine('board')
  const local=state['features/base/participants']?.local
  if(!local)return
  if(!announced&&policy.self&&conf.setLocalParticipantProperty){
@@ -1337,9 +1439,10 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  if(!space||!root.isConnected)return
  page.classList.toggle('meet-special',previousSpecial&&!panels[nativeSlot].hidden)
  const b=bounds(panels[nativeSlot].children[1]),p=bounds(page)
- if(!p.width||!p.height)return
  const board=previousSpecial&&nativeSlot===7&&!panels[7].hidden
  page.classList.toggle('meet-board',board)
+ if(!board)boardTools.hidden=true
+ if(!p.width||!p.height)return
  if(board){
  page.style.setProperty('--board-w',b.width+'px')
  page.style.setProperty('--board-h',b.height+'px')
@@ -1465,13 +1568,22 @@ const face='<circle cx="12" cy="12" r="10"/>'
  try{const d=await navigator.mediaDevices.selectAudioOutput();await chooseDevice(kind,d.deviceId);list()}catch(e){if(e.name!=='NotAllowedError')notice(t('خروجی در دسترس نیست','Output unavailable'))}
  }))
  }
- function nativePreferences(){
+ function nativePreferences(tab){
  hideMenus();advanced.click()
  let attempts=0
  const timer=setInterval(()=>{
  const target=[...document.querySelectorAll('#overflow-context-menu [role=button],#overflow-context-menu [role=menuitem],#overflow-context-menu button,.popover-content .overflow-menu-item')].find(el=>/^(settings|تنظیمات)(\s|$)/i.test((el.textContent||el.ariaLabel||'').trim()))
  if(target||++attempts>12||disposed)clearInterval(timer)
- if(target&&!disposed)target.click()
+ if(target&&!disposed){
+ target.click()
+ if(tab!=='video'&&tab!=='audio')return
+ let retries=0
+ const selectTab=setInterval(()=>{
+ const button=document.getElementById('dialogtab-button-'+tab+'_tab')
+ if(disposed||button||++retries>40)clearInterval(selectTab)
+ if(button&&!disposed)button.click()
+ },50)
+ }
  },60)
  }
  function openDevices(kind,b){
@@ -1479,7 +1591,7 @@ const face='<circle cx="12" cy="12" r="10"/>'
  hideMenus();deviceMenu.replaceChildren();deviceKind=kind;deviceAnchor=b
  deviceSelect(deviceMenu,kind+'input')
  const audio=kind==='audio'
- deviceMenu.append(button(audio?t('تنظیمات پیشرفته صدا','Advanced audio settings'):t('تنظیمات تصویر و پس‌زمینه','Video and background settings'),nativePreferences))
+ deviceMenu.append(button(audio?t('تنظیمات پیشرفته صدا','Advanced audio settings'):t('تنظیمات تصویر و پس‌زمینه','Video and background settings'),()=>nativePreferences(kind)))
  if(audio)deviceMenu.append(button(t('تنظیمات بلندگو','Speaker settings'),openSound))
  popup(deviceMenu,b)
  }
@@ -1502,7 +1614,7 @@ const face='<circle cx="12" cy="12" r="10"/>'
  range.oninput=()=>{if(range.value==='100')peerGain.delete(p.id);else peerGain.set(p.id,Number(range.value));syncSound()}
  soundMenu.append(node('bdi','',who(p)),range)
  }
- soundMenu.append(button(t('تنظیمات پیشرفته صدا','Advanced audio settings'),nativePreferences))
+ soundMenu.append(button(t('تنظیمات پیشرفته صدا','Advanced audio settings'),()=>nativePreferences('audio')))
  popup(soundMenu,soundArrow)
  }
 
@@ -1618,7 +1730,7 @@ const face='<circle cx="12" cy="12" r="10"/>'
  closeModal.title=t('بستن','Close')
  const caption=node('div','meet-modal-caption')
  caption.append(modalTitle,closeModal);modal.append(caption,body);root.append(modal)
- let viewKey='',viewTimer,viewVersion=0,prepared=false
+ let viewKey='',viewTimer,viewVersion=0
  modal.onclose=()=>{viewVersion++;clearInterval(viewTimer);viewKey=''}
  modal.onkeydown=modal.onkeyup=e=>e.stopPropagation()
  function showDialog(label){
@@ -1786,17 +1898,9 @@ const face='<circle cx="12" cy="12" r="10"/>'
  classMenu.replaceChildren()
  const item=(label,fn)=>button(label,()=>{hideMenus();fn()})
  const add=(label,fn)=>classMenu.append(item(label,fn))
- if(presenting)add(labels.team,()=>resourcesView('team'))
  if(host){
  add(labels.layouts,()=>localView('layouts'))
- add(prepared?t('انتشار چیدمان آماده‌شده','Publish prepared layout'):t('حالت آماده‌سازی','Prepare mode'),()=>{
- prepared=!prepared
- if(!prepared)publishLayout()
- rebuildMenus()
- notice(prepared?t('تغییرات چیدمان فقط برای شما نمایش داده می‌شود.','Layout changes are private until published.'):t('چیدمان برای کلاس ارسال شد.','Layout sent to class.'))
- })
  add(labels.access,()=>resourcesView('access'))
- add(labels.roles,()=>localView('roles'))
  }
  add(t('تنظیمات','Preferences'),nativePreferences)
  add(t('تنظیم بلندگو و میکروفون','Speaker & microphone setup'),()=>openDevices('audio',micArrow))
@@ -1900,10 +2004,6 @@ const face='<circle cx="12" cy="12" r="10"/>'
  full.setAttribute('aria-label',full.title)
  }
  document.addEventListener('fullscreenchange',paintFull);paintFull()
- const help=tool(t('راهنما','Help'),'<circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 5 2l-2 2v1m0 3h.01"/>',()=>{
- openUtility(help)
- utility.append(node('strong','meet-menu-label',help.title),node('p','',t('فلش کنار هر ابزار، تنظیماتش را باز می‌کند. برای قطع فقط صدای اعلان‌ها روی زنگوله راست‌کلیک کنید. برای بررسی اتصال روی نشانگر شبکه بزنید.','Use the arrows for device settings. Right-click the bell to silence alerts. Select the signal bars for connection details.')),button(t('تنظیمات','Preferences'),nativePreferences))
- })
  const signal=tool(t('وضعیت اتصال','Connection status'),[0,1,2,3].map(i=>'<rect x="'+(2+i*5.5)+'" y="'+(17-4*i)+'" width="3" height="'+(4+i*4)+'" rx=".6"/>').join(''),()=>{openUtility(signal);paintSignal()})
  let stats={},lastSample=0,interrupted=false
  function paintSignal(){
@@ -1929,12 +2029,12 @@ const face='<circle cx="12" cy="12" r="10"/>'
  [events?.conference?.CONNECTION_INTERRUPTED||'conference.connectionInterrupted',()=>{interrupted=true;paintSignal()}],
  [events?.conference?.CONNECTION_RESTORED||'conference.connectionRestored',()=>{interrupted=false;paintSignal()}]]
  for(const [event,fn] of listeners)conf.on?.(event,fn)
- for(const b of [signal,help,bell,full])b.className='meet-device meet-extra'
+ for(const b of [signal,bell,full])b.className='meet-device meet-extra'
  signal.style.marginLeft='auto'
  if(prefs.alerts)setAlerts(prefs.alerts)
  const dismissUtility=e=>{if(!utility.contains(e.target)&&!utilityButton?.contains(e.target))utility.hidden=true}
  document.addEventListener('pointerdown',dismissUtility)
- head.replaceChildren(logo,title,classButton,picker,more,speaker,soundArrow,mic,micArrow,cam,camArrow,hand,react,signal,help,bell,full,end,menu,reactionList,soundMenu,deviceMenu,classMenu,utility)
+ head.replaceChildren(logo,title,classButton,picker,more,speaker,soundArrow,mic,micArrow,cam,camArrow,hand,react,signal,bell,full,end,menu,reactionList,soundMenu,deviceMenu,classMenu,utility)
  rebuildMenus()
  for(const panel of [menu,reactionList,soundMenu,deviceMenu,classMenu])panel.dir=root.dir
  title.dir='auto'
@@ -2070,6 +2170,7 @@ const face='<circle cx="12" cy="12" r="10"/>'
  }
  return {refresh,destroy(){
  document.removeEventListener('pointerdown',dismissUtility)
+ clearInterval(boardClock);panLayer.remove()
  routeAlerts(0)
  document.removeEventListener('fullscreenchange',paintFull)
  for(const [event,fn] of listeners)conf.off?.(event,fn)

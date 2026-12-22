@@ -160,6 +160,16 @@ export async function content(req,res,read,send){
   return send({title:space.title,slug:r.slug||id,locked:space.locked,note:space.note,links:space.links,questions:space.questions,
    team:g.write?space.team:[],files:files().map(x=>({key:x.key,name:x.name,size:x.size,mine:x.owner===token}))})
  }
+ if(cmd==='board-view'){
+  const {room,x,y,w,h,locked}=args
+  if(typeof room!=='string'||!room||room.length>200)fail(400)
+  if(locked!==undefined){
+   if(!g.host)fail(403)
+   if(typeof locked!=='boolean'||![x,y,w,h].every(n=>Number.isFinite(n)&&Math.abs(n)<=1e9)||w<=0||h<=0)fail(400)
+   space.boardView={room,x,y,w,h,locked}
+  }
+  return send(space.boardView?.room===room?space.boardView:null)
+ }
  if(cmd==='layout'){
   if(!g.host)fail(403)
   const {mode,boxes,order}=args

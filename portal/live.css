@@ -445,3 +445,10 @@ body:has(.meet-live.meet-light,.premeeting-screen[data-light=true]) :is(.setting
 .settings-dialog :is([role=tablist],input:not([type=checkbox],[type=radio],[type=range]),textarea,select,[role=combobox],button:not([role=switch]),[role=listbox]){background:var(--pref-field)!important;border-color:var(--pref-line)!important;border-radius:8px}
 .settings-dialog :is(button:hover,[role=tab]:hover,[role=tab][aria-selected=true],[role=option]:hover){background:color-mix(in srgb,var(--pref-active) 18%,var(--pref-bg))!important}
 .settings-dialog :is([aria-selected=true],a,button:focus-visible){color:var(--pref-active)!important;outline-color:var(--pref-active)}
+.meet-room .meet-board-tools{display:flex;align-items:center;gap:3px}
+.meet-room .meet-board-tools button{font-size:13px;padding:3px 6px;color:var(--muted);white-space:nowrap}
+.meet-room .meet-board-tools button[aria-pressed=true]{color:var(--accent);background:var(--hover)}
+.meet-room .meet-board-tools button:disabled{opacity:1;cursor:default}
+.meet-board #videospace .meet-board-pan:not([hidden]){position:absolute;inset:0;z-index:120;touch-action:none;cursor:grab;pointer-events:auto}
+.meet-board #videospace .meet-board-pan:active{cursor:grabbing}
+.meet-board .excalidraw-wrapper[inert] :is(.App-menu,.layer-ui__wrapper){visibility:hidden!important}

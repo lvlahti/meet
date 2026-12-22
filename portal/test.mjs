@@ -137,6 +137,14 @@ try{
  }
  await share(participant.access,'rights-set',change,{},403)
  await share(participant.access,'board-request',{},{},403)
+ const viewport={room:'whiteboard',x:-10,y:120,w:800,h:500,locked:true}
+ await share(participant.access,'board-view',viewport,{},403)
+ await share(teacher.access,'board-view',{...viewport,w:0},{},400)
+ await share(teacher.access,'board-view',viewport)
+ assert.deepEqual(await share(participant.access,'board-view',{room:viewport.room}),viewport)
+ assert.equal(await share(participant.access,'board-view',{room:'other'}),null)
+ await share(teacher.access,'board-view',{...viewport,locked:false})
+ assert.equal((await share(participant.access,'board-view',{room:viewport.room})).locked,false)
  await share(teacher.access,'rights-set',change)
  await share(participant.access,'start',{name:'a.pdf',size:1})
  await share(teacher.access,'rights-set',{...change,enabled:false})
