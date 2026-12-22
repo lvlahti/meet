@@ -381,3 +381,43 @@ html.meet-session:has(.meet-live),html.meet-session body:has(.meet-live){overflo
 .meet-room .meet-head>.meet-arrow{touch-action:manipulation}
 .meet-room .meet-head :is(.meet-reactions,.meet-menu,.meet-sound-menu){overscroll-behavior:contain}
 @media (pointer:coarse){.meet-room .meet-head .meet-arrow{min-width:30px;margin-right:2px}}
+.meet-room .meet-head>b[role=button]{cursor:pointer}
+.meet-room .meet-head>.meet-arrow{margin-inline-end:6px}
+.meet-room .meet-head .meet-menu{max-width:min(330px,85vw);min-width:224px;gap:1px}
+.meet-room .meet-menu summary{cursor:pointer;list-style:none;padding:9px 16px;border-radius:8px}
+.meet-room .meet-menu summary:hover{background:var(--hover)}
+.meet-menu summary::after{content:"⌄";float:inline-end;color:var(--muted)}
+.meet-menu details[open] summary::after{content:"⌃"}
+.meet-menu details button{display:block;width:100%;padding-inline-start:30px}
+.meet-menu button[aria-pressed=true]::after{content:"✓";float:inline-end;color:var(--accent)}
+.meet-room .meet-menu [data-panel]::before{display:none}
+.meet-room .meet-sound-menu{width:264px;max-width:90vw}
+.meet-sound-menu select{width:100%;text-overflow:ellipsis}
+.meet-room .meet-sound-menu input{width:100%;padding:2px}
+.meet-sound-menu bdi{overflow-wrap:anywhere}
+.meet-room .meet-permission{position:relative;display:grid;place-items:center}
+.meet-permission.off::after{content:"";width:24px;height:2px;background:var(--muted);position:absolute;transform:rotate(-48deg);box-shadow:0 1px var(--card)}
+.meet-room .meet-permission:not(.off) svg{color:var(--accent)}
+.meet-room .meet-modal-caption{display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid var(--line);padding:10px 16px}
+.meet-room .meet-modal-caption strong{font-weight:700!important}
+.meet-room .meet-dialog,.meet-finished{width:min(440px,92vw);max-height:88dvh;padding:0;pointer-events:auto;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);box-shadow:0 12px 48px #0005;overscroll-behavior:contain}
+.meet-dialog::backdrop{background:#0008}
+.meet-modal-body,.meet-resource-list{display:grid;gap:10px;min-width:0;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.meet-modal-body{padding:18px}
+.meet-modal-body p,.meet-finished p{white-space:pre-wrap;margin:3px 0;overflow-wrap:anywhere}
+.meet-room .meet-modal-body :is(textarea,input:not([type=checkbox])){width:100%;background:var(--hover);padding:10px;cursor:text;border:1px solid var(--line)}
+.meet-modal-body label{display:flex;gap:8px;align-items:center}
+.meet-modal-body input[type=checkbox]{accent-color:var(--accent)}
+.meet-modal-body button{padding:9px;text-align:start}
+.meet-modal-body a{color:var(--accent)}
+.meet-room .meet-modal-body .meet-primary{background:var(--accent);color:var(--bg);text-align:center}
+.meet-finished{--ink:#fff;--card:#202124;--line:#494b4f;font:16px MeetUI,Arial,sans-serif;padding:24px}
+.meet-finished.light{--ink:#202124;--card:white;--line:#ccc}
+.meet-finished p{margin:18px 0}
+.meet-finished a{color:inherit;display:block}
+.meet-finished button{margin-top:18px;font:inherit;border:0;border-radius:7px;background:#a8c7fa;color:#15171a;padding:7px 20px;cursor:pointer}
+@media (orientation:portrait) and (max-width:1024px){
+ .meet-room .meet-dialog{transform:rotate(90deg);max-height:88vw;width:min(440px,85vw)}
+}
+.meet-room .meet-sound-menu{overflow-x:hidden}
+.meet-room .meet-sound-menu input[type=range]{margin:0;box-sizing:border-box}

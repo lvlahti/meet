@@ -1,5 +1,5 @@
 import './settings.js'
-import {content,grant} from './content.mjs'
+import {content,grant,entryLocked} from './content.mjs'
 import http from 'node:http'
 import {DatabaseSync} from 'node:sqlite'
 import {randomBytes,scrypt,timingSafeEqual,createHmac} from 'node:crypto'
@@ -98,6 +98,7 @@ http.createServer(async(req,res)=>{
  if(!r)fail(404)
  if(r.active===false)fail(423)
  const issue=u=>{
+  if(u.role!=='host'&&entryLocked(r))fail(423)
   const member=randomBytes(16).toString('hex'),video=ticket(r,u,member)
   if(video)db.prepare('INSERT INTO visits VALUES (?,?,?,?)').run(id,Date.now(),u.role,Number(b.guest===true&&!b.manager))
   const config=mergeSettings(defaults().config,r.config)

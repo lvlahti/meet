@@ -19,6 +19,21 @@ const fail=status=>{throw Object.assign(Error(),{status})}
 const polls=new Map()
 const capabilities=['audio','video','desktop','documents','board']
 const layouts=new Map()
+const resources=new Map(),library=new Map()
+export function entryLocked(room){
+ const x=resources.get(room.id)
+ return x?.version===room.version&&x.until>Date.now()&&x.locked
+}
+function safeLink(value){
+ let u
+ try{u=new URL(value)}catch{fail(400)}
+ if(u.protocol!=='https:'||u.username||u.password||u.href.length>2048)fail(400)
+ return u.href
+}
+function textField(value,limit=1000){
+ if(typeof value!=='string'||!value.trim()||value.length>limit)fail(400)
+ return value.trim()
+}
 const reactionPolicies=new Map()
 const reactions=new Set(['like','dislike','heart','laugh','thanks','angry','think','surprise','fire','party'])
 export function grant(room,role,config={},member=key(),name=''){
@@ -73,6 +88,8 @@ function clear(map,id){
  if(file){map.delete(id);rmSync(file.dir,{recursive:true,force:true})}
 }
 setInterval(()=>{
+ for(const [id,v] of resources)if(v.until<Date.now())resources.delete(id)
+ for(const [k,f] of library)if(f.until<Date.now())clear(library,k)
  for(const [id,l] of layouts)if(l.until<Date.now())layouts.delete(id)
  for(const [id,p] of reactionPolicies)if(p.until<Date.now())reactionPolicies.delete(id)
  for(const [id,p] of polls)if(p.until<Date.now())polls.delete(id)
@@ -89,6 +106,60 @@ export async function content(req,res,read,send){
  for await(const chunk of req){size+=chunk.length;if(size>768*1024)fail(413);parts.push(chunk)}
  const data=Buffer.concat(parts)
  const args=cmd==='chunk'?{}:JSON.parse(data.toString())
+ let space=resources.get(id)
+ if(!space||space.version!==g.version||space.until<Date.now()){
+  space={version:g.version,until:g.until,links:[],questions:[],team:[],note:'',title:r.name,locked:false}
+  resources.set(id,space)
+ }
+ space.until=Math.max(space.until,g.until)
+ const files=()=>[...library.values()].filter(f=>f.room===id&&f.version===g.version&&f.until>Date.now())
+ if(cmd==='ending-read')return send(g.ending||null)
+ if(cmd==='ending'){
+  if(!g.host)fail(403)
+  const ending=args.cancel?null:{message:textField(args.message),url:args.url?safeLink(args.url):''}
+  for(const peer of grants.values())if(peer.room===id&&peer.version===g.version)peer.ending=ending
+  return send(ending)
+ }
+ if(cmd==='download'||cmd==='file-remove'){
+  const item=files().find(x=>x.key===args.key)
+  if(!item)fail(404)
+  if(cmd==='file-remove'){
+   if(!g.host&&item.owner!==token)fail(403)
+   clear(library,item.key);return send({})
+  }
+  res.setHeader('Content-Type','application/octet-stream')
+  res.setHeader('Content-Disposition','attachment')
+  res.setHeader('X-Content-Type-Options','nosniff')
+  const stream=createReadStream(join(item.dir,'file'))
+  stream.on('error',()=>res.destroy());res.on('close',()=>stream.destroy());return stream.pipe(res)
+ }
+ if(cmd==='resources'){
+  const op=args.op
+  if(op==='entry'||op==='title'){
+   if(!g.host)fail(403)
+   if(op==='title')space.title=textField(args.text,100)
+   else space.locked=args.locked===true
+  }else if(op==='ask'||op==='team'){
+   if(op==='team'&&!g.write)fail(403)
+   const list=op==='ask'?space.questions:space.team
+   list.push({id:key(),name:g.name,text:textField(args.text)})
+   if(list.length>100)list.shift()
+  }else if(op){
+   if(!g.write)fail(403)
+   if(op==='note')space.note=args.text===''?'':textField(args.text,5000)
+   else if(op==='link'){
+    if(space.links.length>=40)fail(409)
+    space.links.push({id:key(),url:safeLink(args.url),text:textField(args.text,160)})
+   }else if(op==='unlink')space.links=space.links.filter(x=>x.id!==args.id)
+   else if(op==='answer'){
+    const q=space.questions.find(x=>x.id===args.id)
+    if(!q)fail(404)
+    q.answer=textField(args.text)
+   }else fail(400)
+  }
+  return send({title:space.title,slug:r.slug||id,locked:space.locked,note:space.note,links:space.links,questions:space.questions,
+   team:g.write?space.team:[],files:files().map(x=>({key:x.key,name:x.name,size:x.size,mine:x.owner===token}))})
+ }
  if(cmd==='layout'){
   if(!g.host)fail(403)
   const {mode,boxes,order}=args
@@ -149,7 +220,7 @@ export async function content(req,res,read,send){
   const members={},layout=layouts.get(id)
   for(const x of peers)members[x.member]={role:x.host?'host':x.write?'presenter':'participant',rights:x.rights,endpoint:x.endpoint,
    reaction:x.reaction||'',requestName:g.host&&x.screenUntil>Date.now()?x.name:undefined,screenRequested:(x===g||g.host)&&x.screenUntil>Date.now()}
-  return send({self:g.member,members,locked:[...policy.locked],layout:layout?.version===g.version&&layout?.until>Date.now()?layout:null,boardRequest:g.host?Math.max(0,...peers.map(x=>x.boardRequest||0)):0})
+  return send({self:g.member,members,title:space.title,locked:[...policy.locked],layout:layout?.version===g.version&&layout?.until>Date.now()?layout:null,boardRequest:g.host?Math.max(0,...peers.map(x=>x.boardRequest||0)):0})
  }
  if(cmd.startsWith('poll-'))return send(survey(cmd,g,token,args))
  const f=active.get(id),p=pending.get(id),mine=f?.owner===token
@@ -183,7 +254,7 @@ export async function content(req,res,read,send){
  clear(pending,id)
  const k=key(),dir=join(root,k)
  mkdirSync(dir,{recursive:true,mode:0o700})
- pending.set(id,{owner:token,dir,key:k,ext,name:String(args.name).slice(0,128),size:args.size,n:0,docs:docs.includes(ext),
+ pending.set(id,{owner:token,room:id,version:g.version,download:args.download===true,dir,key:k,ext,name:String(args.name).slice(0,128),size:args.size,n:0,docs:docs.includes(ext),
  type:types[ext]||'image/jpeg',page:1,pages:1,time:0,playing:false,until:Date.now()+180000})
  return send({key:k})
  }
@@ -194,6 +265,10 @@ export async function content(req,res,read,send){
  appendFileSync(join(p.dir,'file'),data);p.n+=size;p.until=Date.now()+180000;return send({n:p.n})
  }
  if(p.n!==p.size)fail(409)
+ if(p.download){
+  if(files().reduce((sum,f)=>sum+f.size,p.size)>500*1024*1024){clear(pending,id);fail(413)}
+  pending.delete(id);p.until=g.until;library.set(p.key,p);return send({ready:true})
+ }
  if(p.docs){
  if(!p.processing){renameSync(join(p.dir,'file'),join(p.dir,'source.'+p.ext));p.processing=true}
  if(existsSync(join(p.dir,'error'))){clear(pending,id);fail(422)}
