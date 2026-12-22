@@ -334,7 +334,7 @@
 .meet-room .meet-logo svg{color:var(--bg)}
 .meet-room .meet-head>button{display:grid;place-items:center;height:36px;border-radius:7px}
 .meet-room .meet-head>button svg{color:inherit}
-.meet-room .meet-head>.meet-end{margin-left:auto}
+.meet-room .meet-head>.meet-end{margin-left:3px}
 .meet-room .meet-head>select{width:26px;color:transparent;appearance:none;background:linear-gradient(45deg,transparent 44%,var(--muted) 45% 65%,transparent 66%) 7px center/6px 7px no-repeat,linear-gradient(-45deg,transparent 44%,var(--muted) 45% 65%,transparent 66%) 12px center/6px 7px no-repeat}
 .meet-room .meet-head>select option{color:var(--ink);background:var(--card)}
 .meet-room .meet-grid-menu{margin:0 12px 0 5px}
@@ -354,8 +354,8 @@
 .meet-room .meet-react-row [aria-pressed=true]{background:var(--hover);color:var(--accent)}
 .meet-room .meet-react-row .meet-lock{padding:6px}
 .meet-room .meet-lock svg{width:14px;height:14px;color:inherit}
-.meet-room .meet-status-reaction .agree{fill:#24ad65;stroke:#24ad65}
-.meet-room .meet-status-reaction .disagree{fill:#ef5350;stroke:#ef5350}
+.meet-room svg .agree path:last-child{fill:#24ad65}
+.meet-room svg .disagree path:last-child{fill:#ef5350}
 @media (orientation:portrait) and (max-width:1024px){
  #videoconference_page.meet-live{position:fixed!important;inset:0 auto auto 0!important;transform-origin:0 0!important;transform:translateX(100vw) rotate(90deg)!important;width:100dvh!important;height:100vw!important;max-width:none!important;max-height:none!important}
  .meet-room .meet-head :is(.meet-menu,.meet-reactions,.meet-sound-menu){max-height:calc(100vw - 56px)}
@@ -421,3 +421,27 @@ html.meet-session:has(.meet-live),html.meet-session body:has(.meet-live){overflo
 }
 .meet-room .meet-sound-menu{overflow-x:hidden}
 .meet-room .meet-sound-menu input[type=range]{margin:0;box-sizing:border-box}
+.meet-room .meet-head .meet-extra{width:34px;min-width:30px;padding:4px;color:var(--muted)}
+.meet-room .meet-head .meet-extra:hover{background:var(--hover);color:var(--ink)}
+.meet-room .meet-head .meet-utility{padding:10px;line-height:1.9;font-size:14px}
+.meet-room .meet-utility :is(p,div){margin:3px 8px;color:var(--muted)}
+.meet-room .meet-panel:nth-child(3) .meet-body{overflow:auto}
+@media(max-width:780px),(orientation:portrait) and (max-height:850px){
+.meet-room .meet-head{padding:0 4px;gap:0}
+.meet-room .meet-head>button:is(.meet-extra,.meet-device,.meet-end,.meet-grid-menu){min-width:27px;width:28px;padding:2px}
+.meet-room .meet-head>button.meet-arrow{min-width:19px;width:20px;margin:0;padding:1px}
+.meet-room .meet-head>b{margin:0 2px}
+}
+/* Preserve native settings tabs, form controls, and keyboard behavior. */
+body:has(.meet-live,.premeeting-screen) :is(.settings-dialog,.settings-pane,[role=dialog]:has(.settings-pane)){
+ --pref-bg:#202124;--pref-field:#303134;--pref-text:#f1f3f4;--pref-line:#484a50;--pref-active:#a8c7fa;
+ color-scheme:dark;background:var(--pref-bg)!important;color:var(--pref-text)!important;border-color:var(--pref-line)!important;font-family:MeetUI,sans-serif!important
+}
+body:has(.meet-live.meet-light,.premeeting-screen[data-light=true]) :is(.settings-dialog,.settings-pane,[role=dialog]:has(.settings-pane)){
+ --pref-bg:#fff;--pref-field:#eff4fa;--pref-text:#202124;--pref-line:#dde2eb;--pref-active:#1757ae;color-scheme:light
+}
+.settings-dialog :is(section,aside,header,footer,nav,.settings-pane),.settings-dialog>div:not([role]){background-color:transparent!important;border-color:var(--pref-line)!important}
+.settings-dialog :is(h1,h2,h3,h4,p,label,span,li,[role=tab],button,input,select,textarea,.settings-pane div){font-family:MeetUI,sans-serif!important;color:var(--pref-text)!important;accent-color:var(--pref-active)}
+.settings-dialog :is([role=tablist],input:not([type=checkbox],[type=radio],[type=range]),textarea,select,[role=combobox],button:not([role=switch]),[role=listbox]){background:var(--pref-field)!important;border-color:var(--pref-line)!important;border-radius:8px}
+.settings-dialog :is(button:hover,[role=tab]:hover,[role=tab][aria-selected=true],[role=option]:hover){background:color-mix(in srgb,var(--pref-active) 18%,var(--pref-bg))!important}
+.settings-dialog :is([aria-selected=true],a,button:focus-visible){color:var(--pref-active)!important;outline-color:var(--pref-active)}

@@ -1369,7 +1369,7 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  })
  scrollObserver.observe(pages)
 const face='<circle cx="12" cy="12" r="10"/>'
- const thumb='<path d="M3 10h4v11H3zM7 11c4-2 5-5 5-9 4 0 4 4 3 7h5q2 0 1 4l-2 7q0 1-3 1H7"/>'
+ const thumb='<path fill="none" d="M3 10h4v11H3z"/><path d="M7 11c4-2 5-5 5-9 4 0 4 4 3 7h5q2 0 1 4l-2 7q0 1-3 1H7Z"/>'
  const reactions=[
  ['like',t('موافق','Agree'),'<g class="agree">'+thumb+'</g>'],
  ['dislike',t('مخالف','Disagree'),'<g class="disagree" transform="rotate(180 12 12)">'+thumb+'</g>'],
@@ -1608,7 +1608,7 @@ const face='<circle cx="12" cy="12" r="10"/>'
  title.tabIndex=0;title.setAttribute('role','button')
  title.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();classButton.click()}}
  function hideMenus(){
- for(const el of [classMenu,menu,deviceMenu,reactionList,soundMenu])el.hidden=true
+ for(const el of [classMenu,menu,deviceMenu,reactionList,soundMenu,utility])el.hidden=true
  }
  const modal=node('dialog','meet-dialog'),body=node('div','meet-modal-body'),modalTitle=node('strong')
  const closeModal=button('×',()=>modal.close())
@@ -1812,7 +1812,109 @@ const face='<circle cx="12" cy="12" r="10"/>'
  }
 
  picker.hidden=true
- head.replaceChildren(logo,title,classButton,picker,more,speaker,soundArrow,mic,micArrow,cam,camArrow,hand,react,end,menu,reactionList,soundMenu,deviceMenu,classMenu)
+ const utility=node('div','meet-menu meet-utility')
+ utility.hidden=true;utility.dir=root.dir
+ let utilityButton
+ function openUtility(b){
+ const close=!utility.hidden&&utilityButton===b
+ hideMenus();utilityButton=b;utility.replaceChildren()
+ if(!close)popup(utility,b)
+ }
+ const bellShape='<path d="M4 17h16l-2-4V9a6 6 0 0 0-12 0v4zM10 20q2 3 4 0"/>'
+ const modesAlert=[t('همهٔ اعلان‌ها','All notifications'),t('فقط قطع صدای اعلان‌ها','Silence notification sounds'),t('قطع همهٔ اعلان‌ها','Disable all notifications')]
+ const bell=tool(modesAlert[0],bellShape,()=>setAlerts(prefs.alerts?0:2))
+ const priorEnabled=store.getState()['features/notifications']?.enabled!==false
+ // Only affect desktop notifications constructed by this meeting tab.
+ const DesktopAlert=window.Notification
+ const tabAlert=DesktopAlert&&new Proxy(DesktopAlert,{
+ construct(target,args){
+ if(prefs.alerts!==2)return new target(args[0],{...args[1],silent:true})
+ return Object.assign(new EventTarget(),{title:args[0],close(){}})
+ },
+ get(target,key){
+ const value=Reflect.get(target,key,target)
+ return key==='requestPermission'?value.bind(target):value
+ }
+ })
+ function routeAlerts(mode){
+ if(!tabAlert)return
+ if(mode&&window.Notification===DesktopAlert)window.Notification=tabAlert
+ if(!mode&&window.Notification===tabAlert)window.Notification=DesktopAlert
+ }
+ const suppressed=new Map()
+ function quietSounds(){
+ const sounds=store.getState()['features/base/sounds']
+ if(!prefs.alerts)return
+ for(const sound of sounds?.values?.()||[]){
+ const el=sound.audioElement
+ if(!el||suppressed.has(el)||typeof el.play!=='function')continue
+ const original=el.play,quiet=()=>Promise.resolve()
+ try{el.play=quiet;suppressed.set(el,()=>{if(el.play===quiet)el.play=original})}catch{}
+ }
+ }
+ function restoreSounds(){for(const restore of suppressed.values())restore();suppressed.clear()}
+ function setAlerts(mode){
+ prefs.alerts=mode;save();hideMenus()
+ routeAlerts(mode)
+ bell.innerHTML=svg(bellShape+(mode?'<path d="M3 3l18 18"/>':''))
+ bell.title=modesAlert[mode];bell.setAttribute('aria-label',bell.title)
+ bell.setAttribute('aria-pressed',String(!!mode))
+ if(mode===2)store.dispatch({type:'CLEAR_NOTIFICATIONS'})
+ store.dispatch({type:'SET_NOTIFICATIONS_ENABLED',enabled:priorEnabled&&mode!==2})
+ if(mode)quietSounds();else restoreSounds()
+ }
+ bell.oncontextmenu=e=>{
+ e.preventDefault();openUtility(bell)
+ modesAlert.forEach((label,i)=>utility.append(button((i===(prefs.alerts||0)?'✓  ':'')+label,()=>setAlerts(i))))
+ }
+ const full=tool(t('تمام‌صفحه','Full screen'),'',async()=>{
+ try{
+ if(document.fullscreenElement)await document.exitFullscreen()
+ else await document.documentElement.requestFullscreen()
+ }catch{notice(t('مرورگر اجازهٔ تمام‌صفحه نداد','Full screen unavailable'))}
+ })
+ function paintFull(){
+ const on=!!document.fullscreenElement
+ full.innerHTML=svg('<path d="'+(on?'M9 3v6H3m12-6v6h6M3 15h6v6m6 0v-6h6':'M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6')+'"/>')
+ full.title=on?t('خروج از تمام‌صفحه','Exit full screen'):t('تمام‌صفحه','Full screen')
+ full.setAttribute('aria-label',full.title)
+ }
+ document.addEventListener('fullscreenchange',paintFull);paintFull()
+ const help=tool(t('راهنما','Help'),'<circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 5 2l-2 2v1m0 3h.01"/>',()=>{
+ openUtility(help)
+ utility.append(node('strong','meet-menu-label',help.title),node('p','',t('فلش کنار هر ابزار، تنظیماتش را باز می‌کند. برای قطع فقط صدای اعلان‌ها روی زنگوله راست‌کلیک کنید. برای بررسی اتصال روی نشانگر شبکه بزنید.','Use the arrows for device settings. Right-click the bell to silence alerts. Select the signal bars for connection details.')),button(t('تنظیمات','Preferences'),nativePreferences))
+ })
+ const signal=tool(t('وضعیت اتصال','Connection status'),[0,1,2,3].map(i=>'<rect x="'+(2+i*5.5)+'" y="'+(17-4*i)+'" width="3" height="'+(4+i*4)+'" rx=".6"/>').join(''),()=>{openUtility(signal);paintSignal()})
+ let stats={},lastSample=0,interrupted=false
+ function paintSignal(){
+ const live=Date.now()-lastSample<15000
+ const down=interrupted||navigator.onLine===false
+ const q=live?stats.connectionQuality:null
+ const level=down?0:!Number.isFinite(q)?-1:q>=85?4:q>=65?3:q>=40?2:1
+ signal.style.color=level<0?'var(--muted)':level>=3?'#259e79':level===2?'#d89426':'#e45555'
+ signal.querySelectorAll('rect').forEach((r,i)=>r.style.fill=i<level?'currentColor':'none')
+ signal.title=t('اتصال من','My connection')+' · '+(down?t('قطع','Disconnected'):level<0?t('نامشخص','Unknown'):Math.round(q)+'%')
+ signal.setAttribute('aria-label',signal.title)
+ if(utilityButton!==signal||utility.hidden)return
+ utility.replaceChildren(node('strong','meet-menu-label',signal.title))
+ const metric=(label,value,unit)=>utility.append(node('div','',label+'  '+(!down&&live&&Number.isFinite(value)?Math.round(value)+' '+unit:'—')))
+ metric(t('تأخیر رفت و برگشت','Round trip'),stats.jvbRTT??stats.transport?.[0]?.rtt,'ms')
+ metric(t('افت بسته‌ها','Packet loss'),stats.packetLoss?.total,'%')
+ metric(t('دریافت','Download'),stats.bitrate?.download,'kbps')
+ metric(t('ارسال','Upload'),stats.bitrate?.upload,'kbps')
+ }
+ const events=window.JitsiMeetJS?.events
+ const listeners=[
+ [events?.connectionQuality?.LOCAL_STATS_UPDATED||'cq.local_stats_updated',s=>{stats=s||{};lastSample=Date.now();paintSignal()}],
+ [events?.conference?.CONNECTION_INTERRUPTED||'conference.connectionInterrupted',()=>{interrupted=true;paintSignal()}],
+ [events?.conference?.CONNECTION_RESTORED||'conference.connectionRestored',()=>{interrupted=false;paintSignal()}]]
+ for(const [event,fn] of listeners)conf.on?.(event,fn)
+ for(const b of [signal,help,bell,full])b.className='meet-device meet-extra'
+ signal.style.marginLeft='auto'
+ if(prefs.alerts)setAlerts(prefs.alerts)
+ const dismissUtility=e=>{if(!utility.contains(e.target)&&!utilityButton?.contains(e.target))utility.hidden=true}
+ document.addEventListener('pointerdown',dismissUtility)
+ head.replaceChildren(logo,title,classButton,picker,more,speaker,soundArrow,mic,micArrow,cam,camArrow,hand,react,signal,help,bell,full,end,menu,reactionList,soundMenu,deviceMenu,classMenu,utility)
  rebuildMenus()
  for(const panel of [menu,reactionList,soundMenu,deviceMenu,classMenu])panel.dir=root.dir
  title.dir='auto'
@@ -1841,6 +1943,8 @@ const face='<circle cx="12" cy="12" r="10"/>'
  conf.on?.(levelEvent,onLevel)
  let prevRoster='',tiles=new Map()
  function refresh(state){
+ quietSounds()
+ paintSignal()
  overflowTrigger()
  end.hidden=!mayEnd()
  const participants=state['features/base/participants']||{}
@@ -1915,6 +2019,7 @@ const face='<circle cx="12" cy="12" r="10"/>'
  }
  paint()
  const current=new Set()
+ let newCamera=false
  for(const p of all){
  if(p.local&&cfg.disableSelfView)continue
  const track=tracks.find(tr=>tr.mediaType==='video'&&(tr.videoType||tr.jitsiTrack?.getVideoType?.())!=='desktop'&&(tr.participantId===p.id||p.local&&tr.local)&&!tr.muted&&!tr.jitsiTrack?.isMuted?.())
@@ -1923,6 +2028,7 @@ const face='<circle cx="12" cy="12" r="10"/>'
  current.add(p.id)
  let entry=tiles.get(p.id)
  if(!entry){
+ newCamera=true
  const tile=node('div','meet-tile'),v=node('video'),caption=node('bdi')
  v.autoplay=true;v.muted=true;v.playsInline=true
  tile.append(v,caption);cameras.append(tile)
@@ -1934,8 +2040,21 @@ const face='<circle cx="12" cy="12" r="10"/>'
  tile.classList.toggle('speaking',!!p.dominantSpeaker)
  }
  for(const [key,item] of tiles)if(!current.has(key)){item.v.srcObject=null;item.tile.remove();tiles.delete(key)}
+ if(host&&newCamera&&!boxes[2]){
+ const w=Math.min(42,Math.max(20,286/(desk.clientWidth||1100)*100))
+ const h=Math.min(48,Math.max(22,(desk.clientWidth*w/160+58)/(desk.clientHeight||700)*100))
+ boxes[2]=[1,99-h,w,h]
+ panels[2].onpointerdown()
+ place(2);save();publishLayout()
+ }
  }
  return {refresh,destroy(){
+ document.removeEventListener('pointerdown',dismissUtility)
+ routeAlerts(0)
+ document.removeEventListener('fullscreenchange',paintFull)
+ for(const [event,fn] of listeners)conf.off?.(event,fn)
+ restoreSounds()
+ if(prefs.alerts===2)store.dispatch({type:'SET_NOTIFICATIONS_ENABLED',enabled:priorEnabled})
  if(mergedButtons&&store.getState()['features/toolbox']?.toolbarButtons===mergedButtons)store.dispatch({type:'SET_TOOLBAR_BUTTONS',toolbarButtons:originalButtons})
  soundObserver.disconnect();silent=false;gain.value=100;peerGain.clear();syncSound()
  clearInterval(viewTimer);if(modal.open)modal.close()
