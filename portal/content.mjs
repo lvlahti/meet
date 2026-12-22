@@ -318,8 +318,8 @@ export async function content(req,res,read,send){
  if(cmd==='status'){
  if(!f||f.until<Date.now())return send(null)
  if(mine)f.until=Date.now()+90000
- return send({key:f.key,mine,docs:f.docs,free:!!f.free,view:f.view??1,scroll:f.scroll||0,marks:f.marks?.[f.page]||[],name:f.name,type:f.type,page:f.page,pages:f.pages,playing:f.playing,
- time:f.time+(f.playing?(Date.now()-f.at)/1000:0)})
+ return send({key:f.key,mine,docs:f.docs,free:!!f.free,view:f.view??1,scroll:f.scroll||0,pan:f.pan||0,marks:f.marks?.[f.page]||[],name:f.name,type:f.type,page:f.page,pages:f.pages,playing:f.playing,
+ rate:f.rate||1,time:(f.time||0)+(f.playing?(Date.now()-f.at)*(f.rate||1)/1000:0)})
  }
  if(cmd==='view'){
  if(!f||f.key!==args.key||f.until<Date.now())fail(404)
@@ -371,12 +371,13 @@ export async function content(req,res,read,send){
  }
  if(!f||f.key!==args.key||!mine&&!g.host)fail(403)
  if(cmd==='stop'){clear(active,id);return send({})}
- if(cmd==='control'&&(mine||f.docs&&g.host)){
- if(f.docs){
+ if(cmd==='control'){
   if(args.onPage!==undefined&&args.onPage!==f.page)fail(409)
   if(typeof args.free==='boolean')f.free=args.free
   if(args.view==='width'||Number.isFinite(args.view)&&args.view>=.25&&args.view<=5)f.view=args.view
   if(Number.isFinite(args.scroll))f.scroll=Math.max(0,Math.min(1,args.scroll))
+  if(Number.isFinite(args.pan))f.pan=Math.max(0,Math.min(1,args.pan))
+  if(f.docs){
   if(args.clear&&f.marks)delete f.marks[f.page]
   if(args.undo)f.marks?.[f.page]?.pop()
   if(args.mark){
@@ -390,8 +391,11 @@ export async function content(req,res,read,send){
    if(marks.length>40)marks.shift()
   }
  }
- if(Number.isInteger(args.page)&&args.page>=1&&args.page<=f.pages){f.page=args.page;f.scroll=0}
- if(Number.isFinite(args.time)&&args.time>=0){f.time=args.time;f.playing=args.playing===true;f.at=Date.now()}
+ if(Number.isInteger(args.page)&&args.page>=1&&args.page<=f.pages){f.page=args.page;f.scroll=f.pan=0}
+ if(Number.isFinite(args.time)&&args.time>=0){
+ f.time=args.time;f.playing=args.playing===true;f.at=Date.now()
+ if(Number.isFinite(args.rate)&&args.rate>=.25&&args.rate<=4)f.rate=args.rate
+ }
  return send({})
  }
  fail(400)

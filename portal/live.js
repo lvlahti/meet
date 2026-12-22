@@ -360,10 +360,14 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  const pages=node('div','meet-pages'),paper=node('div','meet-paper')
  pages.hidden=true;pages.append(paper);stage.append(pages)
  let privatePage,scrollTimer,localScrollUntil=0,marksKey='',controls=Promise.resolve()
- const manages=doc=>!!doc&&(doc.mine||host&&doc.docs)
- const browsing=doc=>doc?.docs&&doc.free&&!manages(doc)
- const free=button('',()=>control({free:!currentFile.free}))
- let scale=1,mode='fit',drawing=null,personalZoom=false,lastView=''
+ const manages=doc=>!!doc&&(doc.mine||host)
+ const browsing=doc=>doc?.free&&!manages(doc)
+ const free=button('',()=>control({free:!currentFile.free,...position(),...playState()}))
+ let scale=1,mode='fit',drawing=null,lastView='',dragView=null,skipPoint=false
+ function playState(){
+ if(!media||media.tagName==='IMG'||!media.readyState)return {}
+ return {time:media.currentTime,playing:!media.paused,rate:media.playbackRate}
+ }
  const toolbar=node('div','meet-doc-tools'),tools=node('select'),volume=node('input')
  for(const [value,label] of [['point',t('نشانگر','Pointer')],['text',t('متن','Text')],['pen',t('قلم','Pen')],['line',t('خط','Line')],['rect',t('مستطیل','Rectangle')],['ellipse',t('دایره','Ellipse')]])tools.add(new Option(label,value))
  tools.setAttribute('aria-label',t('ابزار رسم','Drawing tool'))
@@ -372,28 +376,36 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  undo.title=t('برگرداندن آخرین تغییر','Undo last annotation')
  const minus=button('−',()=>resizeDoc(scale/1.25)),plus=button('+',()=>resizeDoc(scale*1.25))
  const fitPage=button('100%',()=>resizeDoc(1)),widthMode=button('↔',()=>resizeDoc(1,'width'))
- const follow=button(t('دنبال کردن','Follow'),()=>{personalZoom=false;lastView='';applyView(currentFile)})
+ const handTool=button('',()=>{
+ const on=handTool.getAttribute('aria-pressed')!=='true'
+ handTool.setAttribute('aria-pressed',String(on))
+ paper.style.touchAction=on?'none':''
+ if(on){tools.value='point';tools.onchange()}
+ })
+ handTool.title=t('جابه‌جایی با کشیدن','Drag to pan')
+ handTool.setAttribute('aria-label',handTool.title)
+ handTool.innerHTML='<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 13V5a1.5 1.5 0 0 1 3 0v6V3a1.5 1.5 0 0 1 3 0v8-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v9a7 7 0 0 1-12 5l-5-7q0-3 3-2z"/></svg>'
+ const enablePlay=button(t('پخش با ارائه‌دهنده','Play along'),()=>media?.play().catch(report))
+ enablePlay.hidden=true
  minus.title=t('کوچک‌نمایی','Zoom out');plus.title=t('بزرگ‌نمایی','Zoom in')
  fitPage.title=t('جا دادن کل صفحه','Fit page');widthMode.title=t('اندازهٔ عرض پنل','Fit width')
  for(const b of [minus,plus,fitPage,widthMode,undo])b.setAttribute('aria-label',b.title)
  volume.type='range';volume.min=0;volume.max=100;volume.value=100
  volume.title=t('بلندی صدا','Volume');volume.setAttribute('aria-label',volume.title)
  volume.oninput=()=>{if(media){media.muted=false;media.volume=Number(volume.value)/100}}
- toolbar.append(minus,fitPage,plus,widthMode,follow,tools,undo,volume)
+ toolbar.append(minus,fitPage,plus,widthMode,handTool,tools,undo,volume,enablePlay)
  function resizeDoc(value,kind='fit'){
+ if(!manages(currentFile)&&!browsing(currentFile))return
  mode=kind;scale=Math.max(.25,Math.min(5,value))
- personalZoom=!!currentFile?.docs&&!manages(currentFile)
- follow.hidden=!personalZoom||browsing(currentFile)
- if(currentFile?.docs&&manages(currentFile)){
+ if(manages(currentFile)){
  const view=kind==='width'?'width':scale
  lastView=view;control({view})
  }
  sizePaper()
  }
  function applyView(doc){
- follow.hidden=!doc.docs||!personalZoom||browsing(doc)
  const view=doc.view??1
- if(!doc.docs||personalZoom||browsing(doc)||lastView===view)return
+ if(browsing(doc)||lastView===view)return
  lastView=view;mode=view==='width'?'width':'fit';scale=mode==='width'?1:view
  sizePaper()
  }
@@ -456,22 +468,39 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  else if(browsing(doc)){privatePage=Math.max(1,Math.min(doc.pages,(privatePage||doc.page)+delta));revision++;poll()}
  }
  function syncScroll(){
- if(!currentFile?.docs||browsing(currentFile)||personalZoom||Date.now()<localScrollUntil)return
- const y=currentFile.scroll*Math.max(0,pages.scrollHeight-pages.clientHeight)
+ if(!currentFile||browsing(currentFile)||Date.now()<localScrollUntil||dragView)return
+ const x=(currentFile.pan||0)*Math.max(0,pages.scrollWidth-pages.clientWidth)
+ const y=(currentFile.scroll||0)*Math.max(0,pages.scrollHeight-pages.clientHeight)
+ if(Math.abs(x-pages.scrollLeft)>1)pages.scrollLeft=x
  if(Math.abs(y-pages.scrollTop)>1)pages.scrollTop=y
  }
+ function position(){
+ return {pan:pages.scrollLeft/Math.max(1,pages.scrollWidth-pages.clientWidth),scroll:pages.scrollTop/Math.max(1,pages.scrollHeight-pages.clientHeight)}
+ }
+ pages.addEventListener('pointerdown',e=>{
+ skipPoint=false
+ if(!e.isPrimary||e.button!==0||handTool.hidden||handTool.getAttribute('aria-pressed')!=='true'||tools.value!=='point')return
+ e.preventDefault();e.stopPropagation();pages.setPointerCapture(e.pointerId)
+ dragView={id:e.pointerId,at:pointer(e),x:pages.scrollLeft,y:pages.scrollTop}
+ skipPoint=true
+ },true)
+ pages.onpointermove=e=>{
+ if(dragView?.id!==e.pointerId)return
+ const [x,y]=pointer(e)
+ pages.scrollLeft=dragView.x+dragView.at[0]-x;pages.scrollTop=dragView.y+dragView.at[1]-y
+ }
+ pages.onlostpointercapture=()=>{dragView=null}
  pages.onscroll=()=>{
  const doc=currentFile
- if(!doc?.docs||browsing(doc))return
+ if(!doc||browsing(doc))return
  if(!manages(doc)){syncScroll();return}
- const height=pages.scrollHeight-pages.clientHeight
- if(height<=0||Math.abs(pages.scrollTop-height*doc.scroll)<1.5)return
- const scroll=pages.scrollTop/height
+ const pos=position()
+ if(Math.abs(pos.scroll-(doc.scroll||0))<.001&&Math.abs(pos.pan-(doc.pan||0))<.001)return
  localScrollUntil=Date.now()+600;clearTimeout(scrollTimer)
- scrollTimer=setTimeout(()=>{if(currentFile===doc||currentFile?.key===doc.key&&currentFile.page===doc.page)control({onPage:doc.page,scroll})},100)
+ scrollTimer=setTimeout(()=>{if(currentFile?.key===doc.key&&currentFile.page===doc.page)control({onPage:doc.page,...pos})},100)
  }
  paper.onclick=e=>{
- if(!manages(currentFile)||!currentFile.docs)return
+ if(skipPoint||!manages(currentFile)||!currentFile.docs)return
  if(!['point','text'].includes(tools.value))return
  const rect=bounds(paper)
  const text=tools.value==='text'?prompt(t('متن یادداشت','Annotation text')):''
@@ -657,8 +686,9 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  if(disposed||before!==revision)return
  if(!browsing(doc)||currentFile?.key!==doc.key)privatePage=null
  if(browsing(doc))privatePage??=doc.page
- if(doc&&doc.key!==currentFile?.key){scale=1;mode='fit';personalZoom=false;lastView='';tools.value='point';tools.onchange()}
- if(currentFile?.free&&!doc?.free){personalZoom=false;lastView=''}
+ if(doc&&doc.key!==currentFile?.key){scale=1;mode='fit';lastView='';tools.value='point';tools.onchange();enablePlay.hidden=true}
+ const relock=currentFile?.free&&!doc?.free
+ if(relock){lastView='';dragView=null;localScrollUntil=0}
  if(doc&&doc.key!==currentFile?.key&&!boxes[1])openPanel(1)
  if(!doc&&!(previousSpecial&&nativeSlot===1))clearTemporary(1)
  currentFile=doc
@@ -675,7 +705,12 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  if(media.tagName!=='IMG'){
  media.controls=true;media.playsInline=true;media.volume=Number(volume.value)/100
  media.onvolumechange=()=>{if(media)volume.value=media.muted?0:media.volume*100}
- if(doc.mine)media.onplay=media.onpause=media.onseeked=()=>control({time:media.currentTime,playing:!media.paused})
+ media.onplay=media.onpause=media.onseeked=media.onratechange=e=>{
+ if(e.target!==media||!manages(currentFile)||!media.readyState)return
+ const playback=playState()
+ if(playback.playing===!!currentFile.playing&&playback.rate===(currentFile.rate||1)&&Math.abs(playback.time-(currentFile.time||0))<.35)return
+ control(playback)
+ }
  }
  pages.hidden=false;paper.append(media)
  paper.style.width='100%';paper.style.marginTop='0';pages.style.overflowY='auto'
@@ -688,38 +723,77 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  pageNum.hidden=doc.pages<2
  forward.hidden=back.hidden=(!manages(doc)&&!browsing(doc))||doc.pages<2
  back.disabled=shown<=1;forward.disabled=shown>=doc.pages
- widthMode.hidden=media.tagName==='AUDIO'
+ const locked=!manages(doc)&&!browsing(doc)
+ widthMode.hidden=handTool.hidden=locked||media.tagName==='AUDIO'
+ minus.hidden=fitPage.hidden=plus.hidden=locked||media.tagName==='AUDIO'
+ pages.style.overflow=locked?'hidden':'auto'
+ if(locked){handTool.setAttribute('aria-pressed','false');paper.style.touchAction=''}
  applyView(doc)
  volume.hidden=media.tagName==='IMG'
- free.hidden=tools.hidden=undo.hidden=clearMarks.hidden=!doc.docs||!manages(doc)
- free.textContent=doc.free?t('بازگشت به نمایش هماهنگ','Resume sync'):t('مرور آزاد','Allow free browsing')
+ free.hidden=false;free.disabled=!manages(doc)
+ tools.hidden=undo.hidden=clearMarks.hidden=!doc.docs||!manages(doc)
+ free.textContent=doc.free?t('نمای آزاد','Free view'):t('نمای هماهنگ','Synced view')
+ free.title=doc.free?t('دنبال کردن ارائه‌دهنده','Follow presenter'):t('مرور آزاد','Allow free browsing')
  free.setAttribute('aria-pressed',String(!!doc.free))
+ syncScroll()
  if(doc.docs){
- pages.style.overflowY='auto'
- paper.style.cursor=manages(doc)?'crosshair':'default'
- drawMarks(doc);syncScroll()
+ paper.style.cursor=!handTool.hidden&&handTool.getAttribute('aria-pressed')==='true'?'grab':manages(doc)?'crosshair':'default'
+ drawMarks(shown===doc.page?doc:{marks:[]})
  }
  stopFile.hidden=!doc.mine&&ticket.role!=='host'
- if(!doc.mine&&media.readyState>=1&&!panels[1].hidden){
- if(Math.abs(media.currentTime-doc.time)>2)media.currentTime=doc.time
- if(doc.playing&&media.paused)media.play().catch(()=>{})
+ if(media.tagName!=='IMG')media.controls=!locked
+ if(!browsing(doc)&&media.readyState>=1&&!panels[1].hidden){
+ if(media.playbackRate!==(doc.rate||1))media.playbackRate=doc.rate||1
+ if(relock||Math.abs(media.currentTime-doc.time)>(doc.playing?1:.15))media.currentTime=Math.min(doc.time,media.duration||Infinity)
+ enablePlay.hidden=true
+ const player=media
+ if(doc.playing&&media.paused&&!media.ended)media.play().catch(()=>{if(player===media&&currentFile?.playing)enablePlay.hidden=false})
  if(!doc.playing&&!media.paused)media.pause()
- }
+ }else enablePlay.hidden=true
  updateStage()
  }catch(e){if(currentFile)report(e)}
  finally{loading=false}
  }
  let pollPhase=0
- const timer=ticket.access?setInterval(()=>{if(currentFile?.docs||++pollPhase%3===0)poll()},650):null
+ const timer=ticket.access?setInterval(()=>{if(currentFile||++pollPhase%3===0)poll()},650):null
  poll()
  const share=button(names[6],toggleScreenShare)
  share.className='meet-share-action'
  screenBox.append(share)
  screenHint.setAttribute('role','status')
  let sharingError='',shareTimeout,requestBusy=false
+ let directTrack,capturing=false
+ async function stopDirect(){
+ const track=directTrack
+ if(!track)return
+ directTrack=null
+ try{await conf.removeTrack(track)}finally{await track.dispose()}
+ }
+ async function captureDirect(){
+ if(capturing||disposed||!mine('desktop'))return
+ capturing=true
+ try{
+ const tracks=await window.JitsiMeetJS.createLocalTracks({devices:['desktop']})
+ const video=tracks.find(x=>x.getType()==='video'&&x.getVideoType()==='desktop')
+ for(const tr of tracks)if(tr!==video)await tr.dispose()
+ if(!video)throw Error('No display track')
+ if(disposed||!mine('desktop')){await video.dispose();return}
+ directTrack=video
+ video.getTrack()?.addEventListener('ended',()=>{if(directTrack===video)stopDirect().catch(()=>{})},{once:true})
+ await conf.addTrack(video)
+ }catch(e){
+ await stopDirect().catch(()=>{})
+ throw e
+ }finally{capturing=false}
+ }
  function desktopAction(){
+ if(directTrack)return stopDirect
  const shortcuts=store.getState()['features/keyboard-shortcuts']?.shortcuts
- return Array.from(shortcuts?.values?.()||[]).find(s=>s.helpDescription==='keyboardShortcuts.toggleScreensharing')?.handler
+ const shortcut=Array.from(shortcuts?.values?.()||[]).find(s=>s.helpDescription==='keyboardShortcuts.toggleScreensharing')?.handler
+ if(screen.meetLocal)return shortcut||window.APP.conference?._untoggleScreenSharing
+ if(!navigator.mediaDevices?.getDisplayMedia)return
+ if(window.JitsiMeetJS?.createLocalTracks&&conf.addTrack&&conf.removeTrack&&(!shortcut||navigator.maxTouchPoints>0&&matchMedia('(pointer: coarse)').matches))return captureDirect
+ return shortcut
  }
  function shareMode(){
  if(screenStream)return screen.meetLocal?'stop':'watch'
@@ -733,7 +807,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  function showShare(){
  const mode=shareMode()
  const hints={
- watch:screenStream&&screen.readyState>=2&&!screen.paused&&!screen.srcObject?.getVideoTracks?.()[0]?.muted?'':
+ watch:sharePlaying()?'':
  nativeConstraints?.lastN===0||store.getState()['features/video-quality']?.preferredVideoQuality===0
  ?t('دریافت تصویر غیرفعال است. تنظیمات کیفیت را بررسی کنید.','Video reception is disabled. Check video quality settings.')
  :t('در حال دریافت تصویر اشتراک صفحه…','Receiving the shared screen…'),
@@ -741,12 +815,13 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  request:t('برای اشتراک صفحه به اجازهٔ میزبان نیاز دارید.','Ask the host for permission to share your screen.'),
  pending:t('درخواست ارسال شد. منتظر پاسخ میزبان باشید.','Request sent. Waiting for the host.'),
  sync:t('مجوز دارید. در انتظار تأیید سرویس جلسه هستید.','Permission granted. Waiting for the meeting service.'),
- missing:t('فرمان اشتراک آماده نیست. از آیکون نوار بالا استفاده کنید.','Sharing command unavailable. Try the toolbar.'),
+ missing:navigator.mediaDevices?.getDisplayMedia?t('ابزار اشتراک جلسه آماده نیست.','Sharing is unavailable in this session.'):t('مرورگر این دستگاه ضبط صفحه را پشتیبانی نمی‌کند. برای ارائه از اسناد یا مرورگر دسکتاپ استفاده کنید.','This browser cannot capture your screen. Share a document or use a desktop browser.'),
  ready:sharingError||t('یک پنجره، برگه یا کل صفحه را انتخاب کنید.','Choose a window, tab or screen.')
  }
  share.hidden=!['request','ready','stop'].includes(mode)
  share.disabled=requestBusy
- const hint=hints[mode]||''
+ const hint=(mode==='watch'&&shareFailure&&!sharePlaying()?shareFailure:hints[mode])||''
+ retryVideo.hidden=mode!=='watch'||!shareFailure||sharePlaying()
  if(screenHint.textContent!==hint)screenHint.textContent=hint
  screenHint.hidden=!hint
  const label=mode==='request'?t('درخواست دسترسی از میزبان','Ask host for permission'):mode==='stop'?t('توقف اشتراک','Stop sharing'):names[6]
@@ -754,6 +829,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  }
  async function toggleScreenShare(){
  const mode=shareMode()
+ if(mode==='missing'){showShare();notice(screenHint.textContent);return}
  if(mode==='request'){
  if(requestBusy||rightsBusy){notice(t('کمی صبر کنید','Please wait'));return}
  requestBusy=rightsBusy=true;showShare()
@@ -773,7 +849,11 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  if(!screenStream&&!disposed){sharingError=t('اشتراک شروع نشد. انتخاب صفحه و مجوز مرورگر را بررسی کنید.','Sharing has not started. Check the browser picker and permissions.');showShare()}
  },12000)
  await result
- }catch{notice(t('اجرای فرمان اشتراک ممکن نشد.','Unable to start or stop sharing.'))}
+ }catch(e){
+ clearTimeout(shareTimeout)
+ sharingError=e.name==='NotAllowedError'?t('انتخاب صفحه لغو شد یا اجازه داده نشد.','Screen selection cancelled or denied.'):t('مرورگر نتوانست اشتراک صفحه را شروع کند.','The browser could not start screen sharing.')
+ showShare();notice(sharingError)
+ }
  }
  file.accept='.pdf,.doc,.docx,.ppt,.pptx,.pps,.ppsx,.xls,.xlsx,.odt,.odp,.ods,.txt,.csv,.rtf,.jpg,.jpeg,.png,.webp,.gif,.mp4,.webm,.m4v,.mov,.mp3,.m4a,.wav,.ogg'
  function pickFile(){
@@ -803,6 +883,41 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  // A remote source can be announced before the bridge forwards its first frame.
  // Preserve Jitsi's other receiver choices while the classroom shows that source.
  const originalConstraints=conf.setReceiverConstraints
+ let boundVideo,shareFailure='',waitingSince=0,retries=0
+ const retryVideo=button(t('دریافت دوبارهٔ تصویر','Retry video'),()=>{
+ retries=0;waitingSince=Date.now();shareFailure=''
+ recoverVideo()
+ })
+ retryVideo.hidden=true;screenBox.append(retryVideo)
+ function sharePlaying(){
+ return !!screenStream&&screen.readyState>=2&&screen.videoWidth>0&&!screen.paused&&
+ screen.srcObject?.getVideoTracks?.().some(v=>v.readyState==='live'&&!v.muted&&v.enabled)
+ }
+ function recoverVideo(){
+ if(disposed||screen.meetLocal)return
+ if(wantedDesktop&&nativeConstraints&&conf.setReceiverConstraints===receiveVideo){
+ try{receiveVideo(nativeConstraints)}catch{}
+ }
+ if(boundVideo?.readyState==='live'){
+ screen.srcObject=new MediaStream([boundVideo])
+ screen.play().catch(()=>{})
+ }
+ }
+ function monitorShare(){
+ if(disposed||screen.meetLocal||!(screenStream||wantedDesktop)||sharePlaying()){
+ const restoreQuality=retries&&wantedDesktop&&nativeConstraints&&sharePlaying()
+ waitingSince=0;retries=0;shareFailure=''
+ if(restoreQuality)try{receiveVideo(nativeConstraints)}catch{}
+ return
+ }
+ if(nativeConstraints?.lastN===0||store.getState()['features/video-quality']?.preferredVideoQuality===0)return
+ waitingSince||=Date.now()
+ const elapsed=Date.now()-waitingSince
+ if(elapsed>3000+retries*4000&&retries<2){retries++;recoverVideo()}
+ if(elapsed>9000)shareFailure=!boundVideo?t('اشتراک اعلام شد ولی مسیر ویدیو نرسید.','No video track received.'):
+ boundVideo.muted||boundVideo.readyState==='ended'?t('مسیر ویدیو وصل است ولی تصویر نمی‌رسد.','The video track is not receiving frames.'):
+ t('تصویر در مرورگر پخش نشد.','Video playback failed.')
+ }
  let nativeConstraints,wantedDesktop='',lastShareKey=''
  function receiveVideo(value){
  nativeConstraints=value
@@ -810,7 +925,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  const quality=store.getState()['features/video-quality']?.preferredVideoQuality
  if(!name||!value||value.lastN===0||quality===0)return originalConstraints.call(conf,value)
  const current=value.constraints?.[name]
- const height=current?.maxHeight||Math.min(1080,quality>0?quality:1080)
+ const height=retries?Math.min(360,quality>0?quality:360):current?.maxHeight||Math.min(1080,quality>0?quality:1080)
  return originalConstraints.call(conf,{...value,
  constraints:{...value.constraints,[name]:{...current,maxHeight:height}},
  onStageSources:[name,...(value.onStageSources||[]).filter(s=>s!==name)],
@@ -845,7 +960,10 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  }
  const local=tracks.find(tr=>tr.local&&valid(tr))||conf.getLocalTracks?.()?.map(jitsiTrack=>({local:true,jitsiTrack,mediaType:jitsiTrack.getType?.()})).find(valid)
  const candidates=[...tracks.filter(tr=>!tr.local),...remote].filter(valid)
- const score=tr=>(announced.has(desktopSource(tr))?4:0)+(tr.jitsiTrack?.getTrack?.()?.muted?0:2)+(tr.jitsiTrack===screen.meetTrack?1:0)
+ const score=tr=>{
+ const v=tr.jitsiTrack?.getTrack?.()
+ return (announced.has(desktopSource(tr))?4:0)+(v?.readyState==='live'&&!v.muted&&v.enabled?8:0)+(tr.jitsiTrack===screen.meetTrack?1:0)
+ }
  const available=candidates.filter(tr=>!announced.size||announced.has(desktopSource(tr))||!desktopSource(tr))
  available.sort((a,b)=>score(b)-score(a))
  const selected=local||available[0]
@@ -856,8 +974,10 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  const desktop=pickDesktop(tracks)
  const track=desktop?.jitsiTrack
  const source=track?.getOriginalStream?.()||desktop?.getOriginalStream?.()||track?.getStream?.()||null
+ const videoTrack=track?.getTrack?.()||source?.getVideoTracks?.().find(v=>v.readyState==='live')
  const key=desktop?(desktopSource(desktop)||desktop.participantId||track||source):wantedDesktop
- if((source||track||null)!==screenStream||screen.meetTrack!==track||key!==lastShareKey){
+ if(videoTrack!==boundVideo||screen.meetTrack!==track||key!==lastShareKey||(!videoTrack&&source&&source!==screenStream)){
+ boundVideo=videoTrack;waitingSince=0;retries=0;shareFailure=''
  const started=!!key&&(key!==lastShareKey||desktop?.local&&!screen.meetLocal)
  lastShareKey=key
  screen.meetLocal=!!desktop?.local
@@ -867,12 +987,15 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  clearTimeout(shareTimeout);sharingError=""
  screen.srcObject=null
  if(track?.attach){try{track.attach(screen)}catch{sharingError=t('نمایش تصویر ممکن نشد','Screen preview failed')}}
- if(!screen.srcObject&&source)screen.srcObject=source
+ if(videoTrack&&(!screen.srcObject?.getVideoTracks?.().includes(videoTrack)||screen.srcObject.getVideoTracks().length!==1)){
+ screen.srcObject=new MediaStream([videoTrack])
+ }else if(!screen.srcObject&&source)screen.srcObject=source
  updateStage()
  if(started)openPanel(6)
  else if(!key)clearTemporary(6)
  }
  if(screenStream&&screen.paused&&screen.srcObject&&!screen.hidden)screen.play().catch(()=>{})
+ monitorShare()
  showShare()
  const special=state['features/whiteboard']?.isOpen||state['features/etherpad']?.editing||!!state['features/shared-video']?.videoUrl
  const nextSlot=state['features/whiteboard']?.isOpen?7:1
@@ -885,6 +1008,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  if(special)fit()
  }
  function closeContent(){
+ stopDirect().catch(()=>{})
  if(conf.setReceiverConstraints===receiveVideo){
  requestDesktop('')
  conf.setReceiverConstraints=originalConstraints
@@ -1289,6 +1413,7 @@ const rightsNames={audio:t('میکروفون','Microphone'),video:t('دوربی�
  const type=tr.mediaType==='screenshare'||tr.videoType==='desktop'||tr.jitsiTrack?.getVideoType?.()==='desktop'?'desktop':tr.mediaType
  if(type===k)throttle('stop-'+k,()=>{
  if(k==='desktop'){
+ if(directTrack)return stopDirect()
  const app=window.APP.conference
  if(app?._untoggleScreenSharing)return app._untoggleScreenSharing()
  return tr.jitsiTrack?.getOriginalStream?.()?.getTracks().forEach(t=>t.stop())
