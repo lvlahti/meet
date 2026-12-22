@@ -1665,7 +1665,7 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  surveyRequest()
  const reset=button(t('بازنشانی چیدمان','Reset layout'),()=>{delete prefs[savedKey];menu.hidden=true;render();publishLayout()})
  reset.hidden=!host
- const theme=button(t('تغییر تم','Switch theme'),()=>{prefs.light=!prefs.light;page.classList.toggle('meet-light',!!prefs.light);save();menu.hidden=true})
+ const theme=button(t('تغییر تم','Switch theme'),()=>{prefs.light=!prefs.light;page.classList.toggle('meet-light',!!prefs.light);window.meetBrand?.(!!prefs.light);save();menu.hidden=true})
  if(!blocked(0))menu.append(button(t('مدیریت کاربران','Manage users'),()=>{menu.hidden=true;store.dispatch({type:'PARTICIPANTS_PANE_OPEN'})}))
  menu.append(advanced,node('strong','meet-menu-label',t('چیدمان و ظاهر','Layout and theme')),reset,theme)
  const outside=e=>{if(!classMenu.contains(e.target)&&!classButton.contains(e.target)&&e.target!==title)classMenu.hidden=true;if(!deviceMenu.contains(e.target)&&!deviceAnchor?.contains(e.target))deviceMenu.hidden=true;if(!reactionList.contains(e.target)&&!react.contains(e.target))reactionList.hidden=true;if(!soundMenu.contains(e.target)&&!soundArrow.contains(e.target))soundMenu.hidden=true;if(!menu.contains(e.target)&&!more.contains(e.target))menu.hidden=true;if(!context.contains(e.target))context.hidden=true}
@@ -1722,7 +1722,7 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  fit()
  }
  picker.onchange=()=>{if(host){render();publishLayout()}}
- page.append(root);page.classList.add('meet-live');page.classList.toggle('meet-light',!!prefs.light)
+ page.append(root);page.classList.add('meet-live');page.classList.toggle('meet-light',!!prefs.light);window.meetBrand?.(!!prefs.light)
  render()
  const observer=new ResizeObserver(fit)
  observer.observe(page);observer.observe(stage);observer.observe(picker);observer.observe(chat);observer.observe(groups);observer.observe(boardBox);observer.observe(pollBox);observer.observe(pollSlot)
@@ -1969,7 +1969,7 @@ const face='<circle cx="12" cy="12" r="10"/>'
  }
  paintReactions()
  const logo=node('span','meet-logo')
- logo.innerHTML=svg('<rect x="2" y="5" width="13" height="14" rx="4" fill="currentColor"/><path d="m18 10 4-3v10l-4-3Z" fill="currentColor"/>')
+ logo.setAttribute('role','img');logo.setAttribute('aria-label','Meet')
  logo.title='Meet'
  more.innerHTML=svg([5,12,19].flatMap(x=>[5,12,19].map(y=>'<circle cx="'+x+'" cy="'+y+'" r="1.4" fill="currentColor"/>')).join(''))
  more.className='meet-grid-menu'
@@ -2630,6 +2630,7 @@ function sync(){
  seedDisplayName(store,state,pre)
  if(pre){
  pre.dir=en?'ltr':'rtl'
+ window.meetBrand?.(localStorage.theme==='light')
  pre.dataset.light=String(localStorage.theme==='light')
  const input=pre.querySelector('#premeeting-name-input')
  if(input)input.dir='auto'

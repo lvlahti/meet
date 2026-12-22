@@ -330,8 +330,7 @@
 .meet-room .meet-desk{top:57px}
 .meet-max .meet-room .meet-desk{top:0}
 .meet-room .meet-head>b{margin:0 4px 0 8px;font-weight:600!important;max-width:28%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.meet-room .meet-logo{display:grid;place-items:center;flex:none;width:30px;height:30px;border-radius:8px;background:var(--accent)}
-.meet-room .meet-logo svg{color:var(--bg)}
+.meet-room .meet-logo{display:block;flex:none;width:42px;height:30px;background:var(--meet-mark) center/contain no-repeat}
 .meet-room .meet-head>button{display:grid;place-items:center;height:36px;border-radius:7px}
 .meet-room .meet-head>button svg{color:inherit}
 .meet-room .meet-head>.meet-end{margin-left:3px}
@@ -375,7 +374,6 @@
  .meet-room .meet-composer{padding:2px;gap:2px}
  .meet-room .meet-tabs{padding:2px}
 }
-.meet-room .meet-logo svg,.meet-room .meet-logo svg *{color:var(--bg)}
 .meet-room .meet-head>.meet-device svg *,.meet-room .meet-lock svg *{color:inherit}
 html.meet-session:has(.meet-live),html.meet-session body:has(.meet-live){overflow:hidden}
 .meet-room .meet-head>.meet-arrow{touch-action:manipulation}
@@ -469,3 +467,6 @@ body:has(.meet-live.meet-light,.premeeting-screen[data-light=true]) :is(.setting
 .meet-room .meet-room-tabs{display:flex;flex:none;gap:4px;padding:4px 8px;border-bottom:1px solid var(--line)}
 .meet-room .meet-room-tabs button{flex:1;min-height:30px;color:var(--muted);font-size:13px}
 .meet-room .meet-room-tabs button[aria-pressed=true]{background:var(--hover);color:var(--accent)}
+
+.meet-session .premeeting-screen h1[data-meet-title]::before{background:var(--meet-mark) center top/56px 35px no-repeat;padding-top:41px}
+.meet-session .meet-finished>strong::before{content:"";display:block;width:58px;height:36px;background:var(--meet-mark) center/contain no-repeat;margin:0 auto 12px}

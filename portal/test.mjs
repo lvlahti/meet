@@ -19,6 +19,18 @@ async function post(path,b={},status=200){
 }
 try{
  await start()
+ for(const path of ['/admin','/class/design-01','/demo']){
+  const html=await (await fetch(origin.replace('localhost','127.0.0.1')+path)).text()
+  assert.match(html,/src="\/meet-brand\.js"/)
+ }
+ for(const path of ['/meet.svg','/meet-brand.js','/manifest.json','/favicon.ico','/meet-icon.png']){
+  const response=await fetch(origin.replace('localhost','127.0.0.1')+path)
+  assert.equal(response.status,200)
+  if(path.endsWith('.json'))assert.equal((await response.json()).name,'Meet')
+  else if(path.endsWith('.svg'))assert.match(await response.text(),/#light:target/)
+  else if(path.endsWith('.js'))assert.match(await response.text(),/window.meetBrand/)
+  else assert.equal(Buffer.from(await response.arrayBuffer()).readUInt32BE(16),512)
+ }
  for(const path of ["/admin","/demo","/options.js","/Vazirmatn.woff2"]){const r=await fetch("http://127.0.0.1:3186"+path);assert.equal(r.status,200);await r.arrayBuffer()}
  await post('list',{overview:true},401)
  await post('list',{},401);await post('login',{password})

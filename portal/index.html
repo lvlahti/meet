@@ -1,4 +1,5 @@
 <!doctype html><html lang=fa dir=rtl><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Meet • اتاق طراحی</title>
+<script src="/meet-brand.js"></script><link rel="apple-touch-icon" href="/meet-icon.png"><link rel="manifest" href="/manifest.json"><style>strong[dir=ltr]::before{content:"";display:inline-block;width:44px;height:29px;vertical-align:middle;margin-right:7px;background:var(--meet-mark) center/contain no-repeat}</style>
 <style>
 *{box-sizing:border-box}body{--bg:#edf1f6;--card:white;--ink:#19263e;--line:#dfe5ee;--mut:#63728a;--accent:#5650dc;background:var(--bg);color:var(--ink);margin:0;font:14px/1.65 Tahoma,Arial}body.dark{--bg:#101424;--card:#1e2538;--ink:#eff3ff;--line:#343e54;--mut:#afbbd3;--accent:#7771ff}
 header,footer,.row,h3,nav{display:flex;align-items:center;gap:9px}header,footer{background:var(--card);padding:12px 2%;flex-wrap:wrap}header{border-bottom:1px solid var(--line)}strong{font:bold 24px Arial;color:var(--accent);margin-left:16px}small{color:var(--mut)}button,input,select,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:9px;padding:6px 11px;max-width:100%}button,select{cursor:pointer}button:hover{border-color:var(--accent)}.primary,.active{background:var(--accent);color:white;border-color:transparent}.push{margin-right:auto}nav{padding:10px 1.5%;flex-wrap:wrap}main{position:relative;margin:0 1%;height:calc(100dvh - 200px);min-height:520px;background:radial-gradient(var(--line) 1px,transparent 1px) 0 0/16px 16px}
@@ -97,7 +98,7 @@ article:has(.edge:hover),article.moving{box-shadow:inset 0 0 0 1px var(--accent)
 body.adjusting{user-select:none}
 </style><body class="setup dark">
 <div id=wizard><form id=roomForm autocomplete=off>
-<strong dir=ltr>◩ Meet</strong>
+<strong dir=ltr>Meet</strong>
 <h1 id=formTitle>ساخت اتاق</h1>
 <small>پیش‌نمایش محلی · ورود و دسترسی‌ها به سرور متصل نیستند.</small>
 <label>نام اتاق<input id=roomName required maxlength=90 pattern=".*\S.*" placeholder="مثلاً جلسه تیم طراحی"></label>
@@ -118,7 +119,7 @@ body.adjusting{user-select:none}
 <div class=row><button class=primary id=enter>ساخت و ورود به اتاق</button><button type=button hidden id=cancelEdit>انصراف</button></div>
 </form></div>
 <header><div id=identity><strong dir=ltr>Meet</strong><b id=roomTitle></b><small>دموی محلی</small></div><div id=mediaControls role=group aria-label="صدا و تصویر"><button id=mic onclick="toggle(this,'میکروفون')"></button><button id=cam onclick="toggle(this,'دوربین')"></button></div><div id=picker><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="3" width="20" height="18" rx="2"/><path d="M15 3v18M15 13h7M2 16h13"/></svg><select id=layouts aria-label="چیدمان"></select></div><button id=menu aria-label="منوی جلسه">•••</button></header>
-<nav hidden id=toolsMenu><button id=settings>تنظیمات اتاق</button><button id=add>＋ پنل‌ها</button><button id=copy>کپی چیدمان</button><button id=rename>تغییر نام چیدمان</button><button id=del>حذف چیدمان</button><button id=reset>بازنشانی چیدمان</button><button onclick="localStorage.roomTheme=document.body.classList.toggle('dark')?'dark':'light'">تغییر تم</button></nav>
+<nav hidden id=toolsMenu><button id=settings>تنظیمات اتاق</button><button id=add>＋ پنل‌ها</button><button id=copy>کپی چیدمان</button><button id=rename>تغییر نام چیدمان</button><button id=del>حذف چیدمان</button><button id=reset>بازنشانی چیدمان</button><button onclick="localStorage.roomTheme=document.body.classList.toggle('dark')?'dark':'light';window.meetBrand?.(localStorage.roomTheme==='light')">تغییر تم</button></nav>
 <main id=desk></main>
 
 <script src="options.js"></script>
@@ -305,7 +306,7 @@ roomForm.onsubmit=e=>{
  roomTitle.title=guests.value+(pass.value?' · رمزدار':' · بدون رمز')
  document.body.classList.remove('setup');render();window.scrollTo(0,0)
 }
-document.body.classList.toggle('dark',localStorage.roomTheme!=='light');onresize=render;users();render()
+window.meetBrand?.(localStorage.roomTheme==='light');document.body.classList.toggle('dark',localStorage.roomTheme!=='light');onresize=render;users();render()
 if(location.hash==='#class'){roomName.value='طراحی محصول';roomForm.requestSubmit()}
 </script></html>
 

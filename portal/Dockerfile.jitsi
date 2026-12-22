@@ -1,6 +1,13 @@
 FROM ghcr.io/jitsi/web:stable-11509-2
 USER root
 WORKDIR /usr/share/jitsi-meet
+COPY meet.svg meet-brand.js meet-icon.b64 ./
+COPY meet-manifest.json manifest.json
+RUN set -eu; base64 -d meet-icon.b64 > meet-icon.png; \
+    mkdir -p static/pwa/icons; \
+    for f in images/apple-touch-icon.png images/favicon.ico images/jitsilogo.png images/logo.png images/watermark.png favicon.ico static/pwa/icons/icon192.png static/pwa/icons/icon512.png static/pwa/icons/iconMask.png; do cp meet-icon.png "$f"; done; \
+    for f in images/watermark.svg images/logo.svg images/jitsiLogo.svg; do cp meet.svg "$f"; done; \
+    chmod 644 meet.svg meet-brand.js meet-icon.png manifest.json
 COPY portal.html classroom.html
 COPY settings.js classroom.js live.js live.css Vazirmatn.woff2 OFL.txt ./
 COPY classroom.conf /defaults/classroom.conf

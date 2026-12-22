@@ -1,4 +1,5 @@
 <!doctype html><html lang=fa dir=rtl><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Meet</title>
+<script src="/meet-brand.js"></script><link rel="apple-touch-icon" href="/meet-icon.png"><link rel="manifest" href="/manifest.json">
 <style>
 @font-face{font-family:Vazirmatn;src:url(/Vazirmatn.woff2) format("woff2");font-weight:100 900;font-display:swap}
 :root{color-scheme:dark}
@@ -16,7 +17,7 @@ header>div{display:flex;align-items:center;gap:4px;min-height:72px}
 header button,.icon{border:none;padding:8px;color:var(--hint)}
 header button:hover,.icon:hover{color:var(--text)}
 strong{margin:0;display:flex;align-items:center;gap:8px;font:600 24px system-ui;letter-spacing:0}
-strong:before{content:none}strong svg{width:28px;height:28px}
+.meet-cloud{width:46px;height:31px;background:var(--meet-mark) center/contain no-repeat;flex:none}strong:before{content:none}strong svg{width:28px;height:28px}
 svg{width:20px;height:20px;vertical-align:middle;flex:none}
 main{margin-block:56px}.row{gap:8px}
 h1,h2,b{font-weight:600}.heading h1{font-size:28px;margin-block:0}.heading{margin-bottom:32px}
@@ -119,7 +120,7 @@ aside button.selected{color:var(--accent);background:var(--bg)}
 .stats td{font-variant-numeric:tabular-nums}
 @media(max-width:640px){.stats th,.stats td,.stats caption{padding:14px}.stats th{width:48%}}
 </style>
-<header><div><span class=push><strong dir=ltr><svg viewBox="0 0 28 28" fill="currentColor" aria-hidden="true"><rect x="1" y="6" width="17" height="16" rx="5"/><path d="M20 11L27 7V21L20 17Z"/></svg>Meet</strong></span><button id=theme></button><button id=lang></button><button hidden id=logout></button></div></header>
+<header><div><span class=push><strong dir=ltr><span class="meet-cloud" aria-hidden="true"></span>Meet</strong></span><button id=theme></button><button id=lang></button><button hidden id=logout></button></div></header>
 <div role=alert id=err></div><main id=app></main>
 <script src="/settings.js"></script><script>
 const $=id=>document.getElementById(id),app=$('app'),err=$('err'),id=location.pathname.split('/')[2],isClass=location.pathname.startsWith('/class/')
@@ -174,6 +175,7 @@ async function copyLink(btn,i){
 }
 function prefs(){
  document.documentElement.lang=en?'en':'fa';document.documentElement.dir=en?'ltr':'rtl'
+ window.meetBrand?.(localStorage.theme==='light')
  document.documentElement.classList.toggle('light',localStorage.theme==='light')
  $('theme').textContent=localStorage.theme==='light'?t('تاریک','Dark'):t('روشن','Light')
  $('theme').title=$('theme').textContent;$('theme').setAttribute('aria-label',$('theme').title);$('theme').innerHTML=icon(localStorage.theme==='light'?'moon':'sun')

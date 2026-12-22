@@ -52,6 +52,13 @@ function ticket(r,user,member){
 }
 const demo=readFileSync('index.html'),options=readFileSync('options.js')
 const html=readFileSync('portal.html'),font=readFileSync('Vazirmatn.woff2')
+const branding=new Map([
+ ['/meet.svg',['image/svg+xml',readFileSync('meet.svg')]],
+ ['/meet-brand.js',['text/javascript; charset=utf-8',readFileSync('meet-brand.js')]],
+ ['/meet-icon.png',['image/png',Buffer.from(readFileSync('meet-icon.b64','ascii'),'base64')]],
+ ['/manifest.json',['application/manifest+json',readFileSync('meet-manifest.json')]]
+])
+branding.set('/favicon.ico',branding.get('/meet-icon.png'))
 http.createServer(async(req,res)=>{
  res.setHeader('Cache-Control','no-store')
  res.setHeader('X-Frame-Options','DENY')
@@ -60,6 +67,7 @@ http.createServer(async(req,res)=>{
  try{
  const path=req.url
  if(req.method==='GET'){
+ if(branding.has(path)){const [type,file]=branding.get(path);res.setHeader('Content-Type',type);return res.end(file)}
  if(path==='/settings.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');return res.end(settings)}
  if(path==='/demo'){res.setHeader('Content-Type','text/html; charset=utf-8');return res.end(demo)}
  if(path==='/options.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');return res.end(options)}

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 504" width="820" height="504">
+  <title>Meet</title>
+  <style>
+    #mark{color:#fff;--tips:#000}
+    #light:target~#mark{color:#000;--tips:#fff}
+    @media(prefers-color-scheme:light){#mark{color:#000;--tips:#fff}}
+    #dark:target~#mark{color:#fff;--tips:#000}
+  </style>
+  <g id="light"/><g id="dark"/>
+  <g id="mark" transform="translate(-33 -201)" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke="currentColor" stroke-width="10" d="M449 418Q439 353 381 334A113 113 0 0 0 155 333C95 333 47 381 47 444S96 557 158 557H251Q265 557 276 568L310 600 421 655 444 675Q480 701 501 663Q532 664 541 630Q576 623 573 592Z"/>
+    <defs><path id="fingers" d="M442 664L453 674C477 693 509 663 493 643L425 580 496 646C517 665 552 633 532 610L455 541 530 609C556 634 589 596 563 570L457 478"/></defs>
+    <use href="#fingers" stroke="currentColor" stroke-width="30"/>
+    <path fill="#fff" stroke="currentColor" stroke-width="10" d="M444 411Q455 353 506 337A113 113 0 0 1 732 330C790 331 834 381 834 443S786 554 726 554H632Q617 554 605 565L571 596 453 491Q441 484 426 497L399 504Z"/>
+    <path d="M365 525L435 479Q446 471 458 480L553 574 458 656 357 594Z"/>
+    <use href="#fingers" stroke="#fff" stroke-width="15"/>
+    <path fill="#fff" d="M260 451C308 471 352 451 387 422C425 392 469 403 503 425C547 453 588 474 625 451L607 500 563 561 462 492Q447 477 432 491C402 515 373 531 349 512Q333 498 344 471L348 464Q293 490 260 451"/>
+    <path d="M625 451C597 510 520 493 472 471C445 458 437 464 415 484C377 520 339 507 363 471C396 425 434 405 482 430C530 456 577 480 625 451Z"/>
+    <g fill="var(--tips)" stroke="currentColor" stroke-width="10" transform="rotate(43 324 593)">
+      <rect x="300" y="556" width="48" height="76" rx="24"/>
+      <rect x="350" y="552" width="48" height="76" rx="24"/>
+      <rect x="400" y="548" width="48" height="76" rx="24"/>
+    </g>
+  </g>
+</svg>
