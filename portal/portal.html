@@ -161,17 +161,17 @@ const paths={
 function icon(k){return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="'+(k==='more'?3:1.7)+'" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[k]+'"/></svg>'}
 function dashboard(){
  const num=n=>n.toLocaleString(en?'en-US':'fa-IR')
- const copy=t('کپی لینک','Copy link'),more=t('گزینه‌های کلاس','Class options')
- shell(1,labels()[1]);$('content').innerHTML='<div class="row heading"><h1>'+t('کلاس‌های من','My classes')+(profile.roomLimit?' <small>'+num(rooms.length)+' / '+num(profile.roomLimit)+'</small>':'')+'</h1><button '+(rooms.length>=profile.roomLimit?'disabled':'')+' class=primary onclick="editor()">'+icon('plus')+t('ساخت کلاس','New class')+'</button></div>'+
- (!rooms.length?'<p class=empty>'+t('هنوز کلاسی نساخته‌اید','No classes yet')+'</p>':
- '<div class="grid cols"><span>'+t('نام کلاس','Class')+'</span><span>'+t('حساب‌ها','Accounts')+'</span><span>'+t('دسترسی','Access')+'</span></div>'+
+ const copy=t('کپی لینک','Copy link'),more=t('گزینه‌های اتاق','Room options')
+ shell(1,labels()[1]);$('content').innerHTML='<div class="row heading"><h1>'+t('اتاق‌های من','My rooms')+(profile.roomLimit?' <small>'+num(rooms.length)+' / '+num(profile.roomLimit)+'</small>':'')+'</h1><button '+(rooms.length>=profile.roomLimit?'disabled':'')+' class=primary onclick="editor()">'+icon('plus')+t('ایجاد اتاق','New room')+'</button></div>'+
+ (!rooms.length?'<p class=empty>'+t('هنوز اتاقی نساخته‌اید','No rooms yet')+'</p>':
+ '<div class="grid cols"><span>'+t('نام اتاق','Room')+'</span><span>'+t('حساب‌ها','Accounts')+'</span><span>'+t('دسترسی','Access')+'</span></div>'+
  rooms.map((r,i)=>`<article class="grid"><b><bdi>${esc(r.name)}</bdi></b>
  <span class=count>${num(r.users.length)} ${t('حساب',r.users.length===1?'account':'accounts')}</span>
  <span class=access>${icon(r.guest?'open':'closed')}${r.active===false?t('غیرفعال','Inactive'):r.guest?t('مهمان مجاز','Guests allowed'):t('فقط اعضا','Members only')}</span>
  <div class=actions><button type=button onclick="hostJoin(rooms[${i}].id)" ${r.active===false?'disabled':''}>${t('ورود','Join')}</button>
  <button class=icon title="${copy}" aria-label="${copy}" onclick="copyLink(this,${i})">${icon('link')}</button>
  <button class="icon more" title="${more}" aria-label="${more}" aria-expanded=false onclick="toggleEdit(this)">${icon('more')}</button>
- <button hidden class=editBtn onclick="editor(rooms[${i}])">${icon('edit')}${t('ویرایش کلاس','Edit class')}</button></div></article>`).join(''))+'<div role=status id=note></div>'
+ <button hidden class=editBtn onclick="editor(rooms[${i}])">${icon('edit')}${t('ویرایش اتاق','Edit room')}</button></div></article>`).join(''))+'<div role=status id=note></div>'
 }
 function toggleEdit(btn){
  const open=btn.nextElementSibling.hidden
@@ -188,9 +188,9 @@ document.addEventListener('focusin',e=>{if(!e.target.closest('.actions:has([aria
 let timer
 async function copyLink(btn,i){
  try{await navigator.clipboard.writeText(link(i))}
- catch{prompt(t('لینک کلاس','Class link'),link(i));return}
+ catch{prompt(t('لینک اتاق','Room link'),link(i));return}
  const note=$('note');if(!note)return
- note.textContent=t('لینک کلاس کپی شد','Class link copied')
+ note.textContent=t('لینک اتاق کپی شد','Room link copied')
  const previous=btn.innerHTML;btn.innerHTML=icon('check');btn.classList.add('copied')
  clearTimeout(timer);timer=setTimeout(()=>note.textContent='',2000)
  setTimeout(()=>{btn.innerHTML=previous;btn.classList.remove('copied')},2000)
@@ -214,14 +214,14 @@ prefs()
 async function api(path,data={}){
  const res=await fetch('/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
  if(res.status===401){login();return}
- if(res.status===413)throw Error(t('تعداد کلاس‌ها یا ظرفیت آن‌ها از سقف حساب بیشتر است.','Class count or capacity exceeds the account limit.'))
+ if(res.status===413)throw Error(t('تعداد اتاق‌ها یا ظرفیت آن‌ها از سقف حساب بیشتر است.','Room count or capacity exceeds the account limit.'))
  if(data.customers&&res.status===400)throw Error(t('نام کاربری باید ۳ تا ۴۸ نویسهٔ انگلیسی باشد. نام admin رزرو شده است.','Use 3–48 characters. The name admin is reserved.'))
  if(data.customers&&res.status===409)throw Error(t('نام کاربری تکراری است یا حساب تغییر کرده است.','Username taken or account changed.'))
  if(res.status===422)throw Error(t('پیوند قبلاً استفاده شده','Link already taken'))
- if(res.status===412)throw Error(t('رمز مشترک کلاس درست نیست','Incorrect room password'))
- if(res.status===423)throw Error(t('کلاس غیرفعال است','Class disabled'))
- if(res.status===404)throw Error(t('کلاس پیدا نشد. لینک کپی‌شده از فهرست کلاس‌ها را از میزبان بگیرید.','Class not found. Ask the host for the link from the class list.'))
- if(!res.ok)throw Error(res.status===403?t('اطلاعات ورود درست نیست.','Invalid credentials.'):res.status===409?t('کلاس تغییر کرده، دوباره بارگذاری کنید.','Class changed. Reload.'):res.status===429?t('یک دقیقه صبر کنید.','Try again in a minute.'):t('اطلاعات، نام‌های تکراری و نقش میزبان را بررسی کنید.','Check fields, duplicate names and host role.'))
+ if(res.status===412)throw Error(t('رمز مشترک اتاق درست نیست','Incorrect room password'))
+ if(res.status===423)throw Error(t('اتاق غیرفعال است','Room disabled'))
+ if(res.status===404)throw Error(t('اتاق پیدا نشد. لینک کپی‌شده از فهرست اتاق‌ها را از میزبان بگیرید.','Room not found. Ask the host for the link from the room list.'))
+ if(!res.ok)throw Error(res.status===403?t('اطلاعات ورود درست نیست.','Invalid credentials.'):res.status===409?t('اتاق تغییر کرده، دوباره بارگذاری کنید.','Room changed. Reload.'):res.status===429?t('یک دقیقه صبر کنید.','Try again in a minute.'):t('اطلاعات، نام‌های تکراری و نقش میزبان را بررسی کنید.','Check fields, duplicate names and host role.'))
  return res.json()
 }
 window.onunhandledrejection=e=>err.textContent=e.reason.message
@@ -236,14 +236,14 @@ function login(){
  <section class=intro>
  <div class=meet-cloud aria-hidden=true></div>
  <h1>${t('دیدار ابری','Didar Abri')}</h1>
- <h2>${t('یک لینک، یک کلاس، هر جا که هستید','One link to your classroom, wherever you are')}</h2>
- <p>${t('برای کلاس‌تان یک نشانی ثابت بسازید و آن را برای شاگردها بفرستید. روی تخته بنویسید، اسلایدها را ورق بزنید و برای تمرین، کلاس را به گروه‌های کوچک تقسیم کنید. ورود با مرورگر است و نصب برنامه لازم نیست.','Give your class a permanent link. Share slides, write on the whiteboard and split into small groups for practice. Everyone can join in their browser.')}</p>
+ <h2>${t('یک اتاق برای هر قرار آنلاین','One room for every gathering')}</h2>
+ <p>${t('برای جلسهٔ تیمی، ارائه، رویداد یا کلاس آنلاین، یک اتاق بسازید و لینک آن را بفرستید. مهمان‌ها با مرورگر وارد می‌شوند و می‌توانند در گفت‌وگو، نظرسنجی و کار گروهی همراهتان باشند.','Create a room for a team meeting, presentation, event or online class. Share a link so guests can join in their browser, chat, vote in polls and work in groups.')}</p>
  </section>
  <form id=signIn><h2>${t('ورود به پنل','Sign in')}</h2>
  <label>${t('نام کاربری','Username')}<input id=account autocomplete=username dir=ltr placeholder="admin"></label>
  <label>${t('رمز عبور','Password')}<input type=password id=pwd required autocomplete=current-password dir=ltr></label>
  <button type=submit>${t('ورود','Sign in')}</button>
- <p>${t('برای شرکت در کلاس، لینک میزبان را باز کنید.','Joining a class? Open the link from your host.')}</p></form></div>`
+ <p>${t('برای ورود به جلسه، لینک میزبان را باز کنید.','Joining a meeting? Open the link from your host.')}</p></form></div>`
  $('signIn').onsubmit=async e=>{e.preventDefault();await api('login',{username:$('account').value,password:$('pwd').value});list()}
  })
 }
@@ -253,13 +253,13 @@ async function customers(){
  page(()=>{
  shell(4,labels()[4])
  $('content').innerHTML='<div class="row heading"><h1>'+labels()[4]+'</h1><button id=newCustomer class=primary>'+icon('plus')+t('افزودن مشتری','Add customer')+'</button></div><div id=customerForm></div>'+
- (rows.length?rows.map((x,i)=>`<article class=clientRow><bdi>${esc(x.username)}</bdi><span>${formatNum(x.used)} ${t('از','of')} ${formatNum(x.roomLimit)} ${t('کلاس','classes')}</span><span>${formatNum(x.seatLimit)} ${t('نفر در هر کلاس','seats per class')}</span><button data-client="${i}">${t('ویرایش','Edit')}</button></article>`).join(''):'<p class=empty>'+t('هنوز حساب مشتری نساخته‌اید.','No customer accounts yet.')+'</p>')
+ (rows.length?rows.map((x,i)=>`<article class=clientRow><bdi>${esc(x.username)}</bdi><span>${formatNum(x.used)} ${t('از','of')} ${formatNum(x.roomLimit)} ${t('اتاق','rooms')}</span><span>${formatNum(x.seatLimit)} ${t('نفر در هر اتاق','seats per room')}</span><button data-client="${i}">${t('ویرایش','Edit')}</button></article>`).join(''):'<p class=empty>'+t('هنوز حساب مشتری نساخته‌اید.','No customer accounts yet.')+'</p>')
  function edit(x){
  $('customerForm').innerHTML=`<form id=client><div class=properties>
  <label>${t('نام کاربری','Username')}<input id=clientName dir=ltr required pattern="[A-Za-z0-9][A-Za-z0-9._\\-]{2,47}" value="${esc(x?.username)}" ${x?'readonly':''} placeholder="example"></label>
  <label>${t('رمز عبور','Password')}${pass('clientPass','minlength=12 '+(x?'':'required'))}<small>${x?t('خالی بماند تا رمز حفظ شود','Leave blank to keep'):t('حداقل ۱۲ نویسه','At least 12 characters')}</small></label>
- <label>${t('حداکثر کلاس‌ها','Class limit')}<input required id=roomLimit type=number min=1 max=10000 value="${x?.roomLimit??3}"></label>
- <label>${t('ظرفیت هر کلاس با میزبان','Seats including host')}<input required id=seatLimit type=number min=1 max=10000 value="${x?.seatLimit??20}"></label>
+ <label>${t('حداکثر اتاق‌ها','Room limit')}<input required id=roomLimit type=number min=1 max=10000 value="${x?.roomLimit??3}"></label>
+ <label>${t('ظرفیت هر اتاق با میزبان','Seats including host')}<input required id=seatLimit type=number min=1 max=10000 value="${x?.seatLimit??20}"></label>
  </div><div class=row><button type=submit>${t('ذخیره','Save')}</button><button id=cancelCustomer type=button>${t('انصراف','Cancel')}</button></div></form>`
  $('cancelCustomer').onclick=()=>{$('customerForm').replaceChildren()}
  $('client').onsubmit=async e=>{
@@ -319,7 +319,7 @@ Object.assign(paths,{
 })
 const formatNum=n=>n.toLocaleString(en?'en-US':'fa-IR')
 const dateLabel=d=>d?new Date(d).toLocaleString(en?'en-GB':'fa-IR',{dateStyle:'medium',timeStyle:'short'}):'—'
-const labels=()=>[t('وضعیت','Overview'),t('فهرست کلاس‌ها','Classes'),t('کاربران','Users'),t('پیش‌فرض کلاس‌ها','Class defaults'),t('مشتریان','Customers')]
+const labels=()=>[t('وضعیت','Overview'),t('فهرست اتاق‌ها','Rooms'),t('کاربران','Users'),t('پیش‌فرض اتاق‌ها','Room defaults'),t('مشتریان','Customers')]
 function shell(active,title){
  document.body.classList.add('admin')
  app.innerHTML='<aside>'+['overview','rooms','people','tune',...(profile.admin?['people']:[])].map((p,i)=>'<button type=button class="'+(i===active?'selected':'')+'" onclick="navigate('+i+')">'+icon(p)+labels()[i]+'</button>').join('')+'</aside><section id=workspace><div class=crumb>'+t('مدیریت','Admin')+' &nbsp; / &nbsp; '+title+'</div><div id=content></div></section>'
@@ -334,10 +334,10 @@ async function overview(){
  }
  const rows=[
  [t('دامنهٔ سرویس','Service domain'),'<bdi>'+esc(d.domain)+'</bdi>'],
- [t('تعداد کلاس‌ها','Classes'),formatNum(d.total)],
- [t('کلاس‌های فعال','Enabled classes'),formatNum(d.active)],
- [t('کلاس‌های دارای ورود مهمان','Guest-enabled classes'),formatNum(d.guests)],
- [t('حساب‌های کلاس‌ها','Class accounts'),formatNum(d.accounts)],
+ [t('تعداد اتاق‌ها','Rooms'),formatNum(d.total)],
+ [t('اتاق‌های فعال','Enabled rooms'),formatNum(d.active)],
+ [t('اتاق‌های دارای ورود مهمان','Guest-enabled rooms'),formatNum(d.guests)],
+ [t('حساب‌های اتاق‌ها','Room accounts'),formatNum(d.accounts)],
  [t('مجوزهای ورود صادرشده','Join tickets issued'),formatNum(d.visits)],
  ...(!profile.admin?[]:[[t('حجم پایگاه داده','Database size'),bytes(d.size)],
  [t('فضای دیسک محل ذخیره','Storage volume capacity'),bytes(d.capacity)],
@@ -421,7 +421,7 @@ function syncChoices(){
 function addSettings(global=false){
  const form=$('editForm')
  const first=form.querySelector('.sheet[data-section="0"]')
- if(global)first.insertAdjacentHTML('afterbegin',check('guest',t('اجازهٔ ورود مهمان در کلاس‌های جدید','Allow guests in new classes'),policy.guest))
+ if(global)first.insertAdjacentHTML('afterbegin',check('guest',t('اجازهٔ ورود مهمان در اتاق‌های جدید','Allow guests in new rooms'),policy.guest))
  else{
   first.prepend($('accessFields'))
   form.querySelector('.sheet[data-section="1"]').prepend($('accounts'))
@@ -493,7 +493,7 @@ function preferences(){
  const n=$('editForm')?.classList.contains('policy')?Number(app.querySelector('.tab[aria-selected=true]')?.dataset.tab??1):1
  const dirty=document.querySelector('form.policy')?.dataset.dirty||''
  shell(3,labels()[3])
- $('content').innerHTML='<form id=editForm class=policy novalidate><div class=strip>'+tabs(true)+'<button type=submit>'+t('ذخیره پیش‌فرض‌ها','Save defaults')+'</button></div><div class=box><div class=bar>'+t('هر کلاس از این مقادیر پیروی می‌کند مگر اینکه مقدار دیگری برایش انتخاب کنید. تغییرات هنگام ورود بعدی اعمال می‌شوند.','Classes inherit these settings unless overridden. Changes apply on next join.')+'</div>'+settingsMarkup(policy.config,true)+'</div><div id=note role=status></div></form>'
+ $('content').innerHTML='<form id=editForm class=policy novalidate><div class=strip>'+tabs(true)+'<button type=submit>'+t('ذخیره پیش‌فرض‌ها','Save defaults')+'</button></div><div class=box><div class=bar>'+t('هر اتاق از این مقادیر پیروی می‌کند مگر اینکه مقدار دیگری برایش انتخاب کنید. تغییرات هنگام ورود بعدی اعمال می‌شوند.','Rooms inherit these settings unless overridden. Changes apply on next join.')+'</div>'+settingsMarkup(policy.config,true)+'</div><div id=note role=status></div></form>'
  addSettings(true)
  tab(Math.min(n,sectionOrder.length-1))
  const form=$('editForm')
@@ -535,7 +535,7 @@ function editor(r={active:true,users:[],guest:policy.guest,config:{}},start=0){
  const count=$('members')?.children.length??r.users.length
  const activeTab=$('members')?Number(app.querySelector('.tab[aria-selected=true]')?.dataset.tab??start):start
  const dirty=$('editForm')?.dataset.dirty||''
- const name=esc(r.name||t('ساخت کلاس','New class'))
+ const name=esc(r.name||t('ایجاد اتاق','New room'))
  shell(1,labels()[1]+' &nbsp; / &nbsp; <bdi>'+name+'</bdi>')
  $('content').innerHTML=`<form id=editForm novalidate>
  <div class=strip>${tabs(false)}
@@ -543,21 +543,21 @@ function editor(r={active:true,users:[],guest:policy.guest,config:{}},start=0){
  ${r.id?'<button type=button id=removeRoom class=danger>'+icon('trash')+' '+t('حذف','Delete')+'</button>':''}</div></div>
  <div class=split><div class=box><div class=bar><b>${name}</b>${r.id?'<button type=button id=copyRoom>'+icon('link')+' '+t('کپی لینک','Copy link')+'</button>':''}</div>
  <div class=sheet><div class=properties>
- <label>${t('عنوان کلاس','Class title')}<input required maxlength=100 id=title value="${esc(r.name)}"></label>
+ <label>${t('عنوان اتاق','Room title')}<input required maxlength=100 id=title value="${esc(r.name)}"></label>
  <label>${t('ظرفیت با احتساب میزبان','Capacity including host')}<input id=capacity type=number min=1 max="${profile.seatLimit||10000}" ${profile.seatLimit?'required':''} value="${r.capacity||profile.seatLimit||''}" placeholder="${t('بدون محدودیت','Unlimited')}"><small>${profile.seatLimit?t('سقف حساب ','Account limit ')+formatNum(profile.seatLimit):''}</small></label>
- <label>${t('وضعیت کلاس','Status')}<select id=statusField><option value=on>${t('فعال','Active')}</option><option value=off ${r.active===false?'selected':''}>${t('غیرفعال','Inactive')}</option></select></label>
+ <label>${t('وضعیت اتاق','Status')}<select id=statusField><option value=on>${t('فعال','Active')}</option><option value=off ${r.active===false?'selected':''}>${t('غیرفعال','Inactive')}</option></select></label>
  <label>${t('پیوند دلخواه','Custom link')}<input dir=ltr id=slug maxlength=40 value="${esc(r.slug)}" placeholder="design-01"><small dir=ltr id=sampleLink></small></label>
- </div><p>${t('رمز و ورود مهمان در «ورود و امنیت» تنظیم می‌شوند. گزینه‌های پیش‌فرض از تنظیمات کل کلاس‌ها پیروی می‌کنند.','Set passwords and guest access in Access. Default values inherit your class defaults.')}</p></div>
+ </div><p>${t('رمز و ورود مهمان در «ورود و امنیت» تنظیم می‌شوند. گزینه‌های پیش‌فرض از تنظیمات کل اتاق‌ها پیروی می‌کنند.','Set passwords and guest access in Access. Default values inherit your room defaults.')}</p></div>
  <div id=accessFields><div class=properties>
- <label>${t('رمز کلاس','Room password')}${pass('rp')}${r.password?'<small>'+t('خالی بماند تا رمز حفظ شود','Leave blank to keep')+'</small>':''}</label>
+ <label>${t('رمز اتاق','Room password')}${pass('rp')}${r.password?'<small>'+t('خالی بماند تا رمز حفظ شود','Leave blank to keep')+'</small>':''}</label>
  ${check('guest',t('اجازه ورود مهمان بدون حساب','Allow guests without accounts'),r.guest)}
  <label>${t('رمز مخصوص مهمان','Guest-only password')}${pass('guestSecret')}<small>${r.guestPassword?t('خالی بماند تا رمز حفظ شود','Leave blank to keep'):t('اختیاری','Optional')}</small></label>
  ${r.guestPassword?check('clearGuest',t('حذف رمز مهمان','Remove guest password')):''}
  ${r.password?check('clear',t('حذف رمز قبلی','Clear old password')):''}</div>
- <p>${t('مدیر همیشه می‌تواند با نقش میزبان وارد کلاس فعال شود. برای ورود دیگران، مهمان را مجاز کنید یا در تب کاربران حساب بسازید.','Admins can host enabled classes. Allow guests or create accounts in Users.')}</p></div>
+ <p>${t('مدیر همیشه می‌تواند با نقش میزبان وارد اتاق فعال شود. برای ورود دیگران، مهمان را مجاز کنید یا در تب کاربران حساب بسازید.','Admins can host enabled rooms. Allow guests or create accounts in Users.')}</p></div>
  <div id=accounts><p>${t('برای حساب جدید یا تغییر نام، رمز حداقل ۱۰ نویسه لازم است. برای حفظ رمز، فیلد را خالی بگذارید. در تماس، ارائه‌دهنده فعلاً مجوز عضو عادی دارد.','New or renamed accounts need a 10-character password. Leave blank to keep an existing password. Presenters currently join as members.')}</p><div id=members></div><button type=button onclick="member();this.form.dataset.dirty=1">＋ ${t('افزودن کاربر','Add user')}</button></div>
  ${settingsMarkup(r.config)}</div>
- <section class=box><div class=bar><b>${icon('clock')} ${t('تاریخچه کلاس','Class history')}</b></div>
+ <section class=box><div class=bar><b>${icon('clock')} ${t('تاریخچه اتاق','Room history')}</b></div>
  ${[[t('ایجاد','Created'),dateLabel(r.created)],[t('آخرین ویرایش','Updated'),dateLabel(r.updated)],[t('حساب‌ها','Accounts'),formatNum(r.users.length)]].map(([k,v])=>'<div class=stat><span>'+k+'</span><small>'+v+'</small></div>').join('')}
  ${r.id?'<details><summary>'+t('مجوزهای ورود اخیر','Recent access tickets')+'</summary><div id=visits></div></details>':''}
  </section></div><div id=note role=status></div></form>`
@@ -574,7 +574,7 @@ function editor(r={active:true,users:[],guest:policy.guest,config:{}},start=0){
  historyFor(r)
  $('copyRoom').onclick=()=>copyLink($('copyRoom'),rooms.findIndex(x=>x.id===r.id))
  $('removeRoom').onclick=async()=>{
- if(confirm(t('کلاس، کاربران و تاریخچه آن حذف شوند؟','Delete this class, accounts and history?'))){
+ if(confirm(t('اتاق، کاربران و تاریخچه آن حذف شوند؟','Delete this room, accounts and history?'))){
  if(await api('save',{id:r.id,version:r.version,remove:true}))list()
  }}
  }
@@ -583,7 +583,7 @@ function editor(r={active:true,users:[],guest:policy.guest,config:{}},start=0){
  err.textContent=''
  const startNow=e.submitter===$('startNow')
  const active=$('statusField').value==='on'
- if(startNow&&!active){tab(0);err.textContent=t('برای ورود، کلاس را فعال کنید','Enable the class before joining');return}
+ if(startNow&&!active){tab(0);err.textContent=t('برای ورود، اتاق را فعال کنید','Enable the room before joining');return}
  const slug=$('slug').value.trim().toLowerCase()
  if(slug&&!/^[a-z0-9][a-z0-9._-]{1,39}$/.test(slug)){tab(0);err.textContent=t('پیوند باید ۲ تا ۴۰ نویسه انگلیسی باشد و با حرف یا عدد شروع شود','Use 2–40 letters, digits, dots, underscores or hyphens');return}
  for(const input of form.querySelectorAll('input')){
@@ -621,17 +621,17 @@ function enterRoom(roomId,result){
 }
 async function join(){
  const r=await api('info',{id})
- if(!r.active)return page(()=>app.textContent=t('کلاس غیرفعال است','Class disabled'))
+ if(!r.active)return page(()=>app.textContent=t('اتاق غیرفعال است','Room disabled'))
  let guest=r.guest===true
  page(()=>{
  app.innerHTML=`<form class=login id=entryForm>
  <h1><bdi>${esc(r.name)}</bdi></h1>
- ${r.guest?'<div class=joinModes><button type=button id=guestMode>'+t('مهمان','Guest')+'</button><button type=button id=accountMode>'+t('حساب کلاس','Class account')+'</button></div>':''}
+ ${r.guest?'<div class=joinModes><button type=button id=guestMode>'+t('مهمان','Guest')+'</button><button type=button id=accountMode>'+t('حساب اتاق','Room account')+'</button></div>':''}
  <label id=guestLabel>${t('نام نمایشی','Display name')}<input id=displayName autocomplete=off maxlength=64></label>
- <div id=credentials><label>${t('نام کاربری کلاس','Class username')}<input id=user name=username autocomplete=username maxlength=64></label>
- <label>${t('رمز حساب کلاس','Class account password')}<input type=password id=pwd autocomplete=current-password></label></div>
+ <div id=credentials><label>${t('نام کاربری اتاق','Room username')}<input id=user name=username autocomplete=username maxlength=64></label>
+ <label>${t('رمز حساب اتاق','Room account password')}<input type=password id=pwd autocomplete=current-password></label></div>
  ${r.guestPassword?'<label id=guestKey>'+t('رمز مهمان','Guest password')+pass('guestPass')+'</label>':''}
- ${r.password?'<label>'+t('رمز مشترک کلاس','Room password')+pass('rp','required')+'<small>'+t('این رمز برای همه از جمله مهمان‌ها لازم است','Required for everyone including guests')+'</small></label>':''}
+ ${r.password?'<label>'+t('رمز مشترک اتاق','Room password')+pass('rp','required')+'<small>'+t('این رمز برای همه از جمله مهمان‌ها لازم است','Required for everyone including guests')+'</small></label>':''}
  <button type=submit id=submitJoin></button></form>`
  function mode(next){
  guest=next
@@ -646,7 +646,7 @@ async function join(){
  $('guestMode').setAttribute('aria-pressed',String(guest))
  $('accountMode').setAttribute('aria-pressed',String(!guest))
  }
- $('submitJoin').textContent=guest?t('ورود به‌عنوان مهمان','Join as guest'):t('ورود به کلاس','Join class')
+ $('submitJoin').textContent=guest?t('ورود به‌عنوان مهمان','Join as guest'):t('ورود به اتاق','Join room')
  }
  if(r.guest){
  $('guestMode').onclick=()=>mode(true)

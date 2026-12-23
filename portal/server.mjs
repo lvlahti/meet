@@ -128,7 +128,7 @@ http.createServer(async(req,res)=>{
  if(b.manager===true){
   if(!manager)fail(401)
   if(!mine(r))fail(403)
-  return issue({name:owner||'Meet Admin',role:'host'})
+  return issue({name:owner||'مدیر',role:'host'})
  }
  const name=typeof b.name==='string'?b.name.trim():''
  if(!name||name.length>64||b.guest===true&&!r.guest)fail(403)

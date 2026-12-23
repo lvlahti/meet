@@ -1,6 +1,6 @@
 {
- "name":"Meet",
- "short_name":"Meet",
+ "name":"دیدار ابری",
+ "short_name":"دیدار ابری",
  "start_url":"/",
  "display":"standalone",
  "background_color":"#202124",

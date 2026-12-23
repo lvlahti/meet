@@ -73,7 +73,7 @@ const presets=[
  [[75,0,25,50],[0,0,75,100],null,null,[75,50,25,50]],
  [null,[0,0,100,100]]
 ]
-const modes=[t('کلاس','Classroom'),t('ارائه','Presentation'),t('گفت‌وگو','Discussion'),t('همکاری','Collaboration'),t('تمرکز','Focus')]
+const modes=[t('اتاق','Room'),t('ارائه','Presentation'),t('گفت‌وگو','Discussion'),t('همکاری','Collaboration'),t('تمرکز','Focus')]
 const node=(tag,cls,text)=>{
  const n=document.createElement(tag)
  if(cls)n.className=cls
@@ -110,7 +110,7 @@ function workspace(page,store,conf){
  const blocked=k=>k===8&&cfg.disablePolls||k===5&&(cfg.participantsPane?.enabled===false||!allowed('participants-pane'))||k===3&&(cfg.disableChat||!allowed('chat'))||k===0&&(cfg.participantsPane?.enabled===false||!allowed('participants-pane'))
  const root=node('div','meet-room'),head=node('div','meet-head'),desk=node('div','meet-desk')
  root.dir=en?'ltr':'rtl'
- const title=node('b','',ticket.name||t('کلاس','Room'))
+ const title=node('b','',ticket.name||t('اتاق','Room'))
  const picker=node('select'),menu=node('div','meet-menu')
  picker.setAttribute('aria-label',t('چیدمان','Layout'))
  modes.forEach((m,i)=>picker.add(new Option(m,i)))
@@ -210,7 +210,7 @@ function workspace(page,store,conf){
  p.classList.toggle('meet-zoom',i===k)
  const b=p.querySelector('.meet-zoom-button')
  b.textContent=k===i?'↙':'⛶'
- b.title=k===i?t('بازگشت به کلاس','Restore'):t('تمام‌صفحه برای من','Full screen for me')
+ b.title=k===i?t('بازگشت به اتاق','Restore'):t('تمام‌صفحه برای من','Full screen for me')
  b.setAttribute('aria-label',b.title+' '+names[i])
  place(i)
  })
@@ -555,7 +555,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  const moderator=state['features/base/participants']?.local?.role==='moderator'
  if(wb?.isOpen){fit();return}
  if(!allowed('whiteboard')||config?.enabled===false||!config?.collabServerBaseUrl||!conf.getMetadataHandler?.()?.isSupported?.()){
- boardHint.textContent=t('وایت‌برد برای این کلاس فعال نیست.','Whiteboard is unavailable in this class.');return
+ boardHint.textContent=t('وایت‌برد برای این اتاق فعال نیست.','Whiteboard is unavailable in this room.');return
  }
  if(!moderator&&!wb?.collabDetails){
  if(mine('board'))rpc('board-request').catch(()=>notice(t('درخواست تخته ارسال نشد','Board request failed')))
@@ -833,7 +833,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  nativeConstraints?.lastN===0||store.getState()['features/video-quality']?.preferredVideoQuality===0
  ?t('دریافت تصویر غیرفعال است. تنظیمات کیفیت را بررسی کنید.','Video reception is disabled. Check video quality settings.')
  :t('در حال دریافت تصویر اشتراک صفحه…','Receiving the shared screen…'),
- disabled:t('اشتراک صفحه در تنظیمات این کلاس غیرفعال است.','Screen sharing is disabled for this class.'),
+ disabled:t('اشتراک صفحه در تنظیمات این اتاق غیرفعال است.','Screen sharing is disabled for this room.'),
  request:t('برای اشتراک صفحه به اجازهٔ میزبان نیاز دارید.','Ask the host for permission to share your screen.'),
  pending:t('درخواست ارسال شد. منتظر پاسخ میزبان باشید.','Request sent. Waiting for the host.'),
  sync:t('مجوز دارید. در انتظار تأیید سرویس جلسه هستید.','Permission granted. Waiting for the meeting service.'),
@@ -1043,7 +1043,7 @@ const groupForm=node('form','meet-group-form'),groupInput=node('input'),groupLis
  const groupNotice=node('small'),groupAuto=button(t('تقسیم خودکار','Auto assign'),()=>assignGroups())
  groupNotice.setAttribute('role','status')
  groupInput.placeholder=t('نام اتاق جدید','New room name');groupInput.maxLength=80
- const create=node('button','',t('ساخت اتاق','Create room'))
+ const create=node('button','',t('ایجاد اتاق','Create room'))
  create.type='submit';groupForm.append(groupInput,create)
  panels[0].insertBefore(groups,people)
  groups.hidden=true
@@ -1131,7 +1131,7 @@ const groupForm=node('form','meet-group-form'),groupInput=node('input'),groupLis
  const compareNames=(a,b)=>String(a||'').localeCompare(String(b||''),'fa',{numeric:true})
  const roomList=()=>Object.values(roomState().rooms||{}).sort((a,b)=>Number(!!b.isMainRoom)-Number(!!a.isMainRoom)||compareNames(a.name,b.name)||compareNames(a.id,b.id))
  const canManage=()=>isHost()&&!!groupApi?.isSupported?.()&&!groupApi.isBreakoutRoom?.()
- const roomName=r=>r.isMainRoom?t('کلاس اصلی','Main room'):r.name||t('اتاق گروهی','Breakout room')
+ const roomName=r=>r.isMainRoom?t('اتاق اصلی','Main room'):r.name||t('اتاق گروهی','Breakout room')
  function openGroups(){
  if(blocked(5))return
  openPanel(0);setGroupMode(true);refresh(store.getState())
@@ -1151,7 +1151,7 @@ const groupForm=node('form','meet-group-form'),groupInput=node('input'),groupLis
  const rooms=roomList().filter(r=>!r.isMainRoom)
  if(!rooms.length||!canManage())return
  const members=Object.values(roomList().find(r=>r.isMainRoom)?.participants||{}).filter(p=>p.jid&&p.role!=='moderator'&&!p.isHidden)
- if(!members.length){groupNotice.textContent=t('کاربری برای تقسیم در کلاس اصلی نیست.','No participants to assign.');return}
+ if(!members.length){groupNotice.textContent=t('کاربری برای تقسیم در اتاق اصلی نیست.','No participants to assign.');return}
  for(let i=members.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[members[i],members[j]]=[members[j],members[i]]}
  members.forEach((p,i)=>changeGroup('sendParticipantToRoom',p.jid,rooms[i%rooms.length].jid))
  }
@@ -1405,7 +1405,7 @@ const rightsNames={audio:t('میکروفون','Microphone'),video:t('دوربی�
  if(!ticket.access||rightsBusy||disposed)return
  rightsBusy=true
  try{applyRights(await rpc('rights',{endpoint:conf.myUserId?.()||store.getState()['features/base/participants']?.local?.id}))}
- catch(err){if(!policy.self)notice(t('دسترسی‌ها دریافت نشد. دوباره وارد کلاس شوید.','Permissions unavailable. Rejoin the class.'))}
+ catch(err){if(!policy.self)notice(t('دسترسی‌ها دریافت نشد. دوباره وارد اتاق شوید.','Permissions unavailable. Rejoin the room.'))}
  finally{rightsBusy=false}
  }
  const lastActions=new Map()
@@ -1668,7 +1668,7 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  }
  async function surveyRequest(cmd='poll-read',args={}){
  if(disposed||blocked(8))return
- if(!ticket.access){pollStatus.textContent=t('برای نظرسنجی دوباره وارد کلاس شوید.','Rejoin to use polls.');return}
+ if(!ticket.access){pollStatus.textContent=t('برای نظرسنجی دوباره وارد اتاق شوید.','Rejoin to use polls.');return}
  if(pollBusy){if(cmd!=='poll-read')pollBusy.then(()=>surveyRequest(cmd,args));return}
  pollBusy=(async()=>{
  try{
@@ -1677,7 +1677,7 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  if(cmd!=='poll-read'){pollDraft=false;lastCount=-1;pollStatus.textContent=cmd==='poll-vote'?t('پاسخ ثبت شد','Answer saved'):''}
  else if(pollStatus.dataset.error){pollStatus.textContent='';delete pollStatus.dataset.error}
  showPoll(data)
- }catch(e){pollStatus.dataset.error='true';pollStatus.textContent=e.status===403?t('برای پاسخ تشریحی دوباره وارد کلاس شوید.','Rejoin to use written responses.'):t('ارتباط با سرویس پاسخ تشریحی برقرار نشد.','Written responses unavailable.')}
+ }catch(e){pollStatus.dataset.error='true';pollStatus.textContent=e.status===403?t('برای پاسخ تشریحی دوباره وارد اتاق شوید.','Rejoin to use written responses.'):t('ارتباط با سرویس پاسخ تشریحی برقرار نشد.','Written responses unavailable.')}
  })()
  await pollBusy;pollBusy=false
  }
@@ -1879,7 +1879,7 @@ const face='<circle cx="12" cy="12" r="10"/>'
  function openSound(){
  if(!soundMenu.hidden){soundMenu.hidden=true;return}
  hideMenus()
- soundMenu.replaceChildren(node('strong','',t('صدای کلاس','Class volume')),gain)
+ soundMenu.replaceChildren(node('strong','',t('صدای جلسه','Room volume')),gain)
  deviceSelect(soundMenu,'audiooutput')
  soundMenu.append(button(t('آزمایش صدا','Test speaker'),async()=>{
  try{
@@ -1913,10 +1913,10 @@ const face='<circle cx="12" cy="12" r="10"/>'
  const micArrow=tool(t('تنظیمات میکروفون','Microphone settings'),arrow,()=>openDevices('audio',micArrow))
  const camArrow=tool(t('تنظیمات دوربین','Camera settings'),arrow,()=>openDevices('video',camArrow))
  for(const [b,a] of [[mic,micArrow],[cam,camArrow],[hand,react]])b.oncontextmenu=e=>{e.preventDefault();a.click()}
- const speaker=tool(t('قطع صدای کلاس','Mute classroom audio'),'<path d="M2 9h5l5-5v16l-5-5H2z"/><path d="M16 8q4 4 0 8m3-11q7 7 0 14"/>',()=>{silent=!silent;syncSound()})
+ const speaker=tool(t('قطع صدای جلسه','Mute room audio'),'<path d="M2 9h5l5-5v16l-5-5H2z"/><path d="M16 8q4 4 0 8m3-11q7 7 0 14"/>',()=>{silent=!silent;syncSound()})
  const soundArrow=tool(t('تنظیمات صدا','Sound settings'),arrow,openSound)
  const gain=node('input')
- gain.type='range';gain.min=0;gain.max=100;gain.value=100;gain.setAttribute('aria-label',t('صدای کلاس','Classroom volume'))
+ gain.type='range';gain.min=0;gain.max=100;gain.value=100;gain.setAttribute('aria-label',t('صدای جلسه','Room volume'))
  let receiver,playGain
  let silent=false
  const outputs=new Map()
@@ -1924,7 +1924,7 @@ const face='<circle cx="12" cy="12" r="10"/>'
  if(typeof playGain!=='undefined'&&playGain)syncVoiceVolume()
  const muted=silent||!Number(gain.value)
  speaker.classList.toggle('off',muted)
- speaker.title=muted?t('وصل صدای کلاس','Unmute classroom'):t('قطع صدای کلاس','Mute classroom')
+ speaker.title=muted?t('وصل صدای جلسه','Unmute room'):t('قطع صدای جلسه','Mute room')
  speaker.setAttribute('aria-label',speaker.title)
  if(!muted&&gain.value==='100'&&!outputs.size&&!sink&&!peerGain.size)return
  for(const el of document.querySelectorAll('audio,video')){
@@ -1991,8 +1991,8 @@ const face='<circle cx="12" cy="12" r="10"/>'
  }
  paintReactions()
  const logo=node('span','meet-logo')
- logo.setAttribute('role','img');logo.setAttribute('aria-label','Meet')
- logo.title='Meet'
+ logo.setAttribute('role','img');logo.setAttribute('aria-label',t('دیدار ابری','Didar Abri'))
+ logo.title=t('دیدار ابری','Didar Abri')
  more.innerHTML=svg([5,12,19].flatMap(x=>[5,12,19].map(y=>'<circle cx="'+x+'" cy="'+y+'" r="1.4" fill="currentColor"/>')).join(''))
  more.className='meet-grid-menu'
  for(const a of [soundArrow,micArrow,camArrow,react])a.className='meet-arrow'
@@ -2000,7 +2000,7 @@ const face='<circle cx="12" cy="12" r="10"/>'
  for(const [key,b,a] of [['microphone',mic,micArrow],['camera',cam,camArrow],['raisehand',hand,react]])b.hidden=a.hidden=!allowed(key)
  const classMenu=node('div','meet-menu meet-class-menu')
  classMenu.hidden=true
- const classButton=tool(t('مدیریت کلاس','Class menu'),arrow,()=>popup(classMenu,classButton))
+ const classButton=tool(t('مدیریت اتاق','Room menu'),arrow,()=>popup(classMenu,classButton))
  classButton.className='meet-arrow'
  title.onclick=()=>classButton.click()
  title.tabIndex=0;title.setAttribute('role','button')
@@ -2066,7 +2066,7 @@ const face='<circle cx="12" cy="12" r="10"/>'
  error.textContent=t('پایان جلسه انجام نشد.','Could not end the session.');now.disabled=false
  }
  })
- body.append(node('p','',t('همهٔ کاربران از کلاس خارج می‌شوند.','All attendees will leave the room.')),node('strong','',t('پیام برای کاربران','Message for attendees')),message,row,url,error,saveMessage,now)
+ body.append(node('p','',t('همهٔ کاربران از اتاق خارج می‌شوند.','All attendees will leave the room.')),node('strong','',t('پیام برای کاربران','Message for attendees')),message,row,url,error,saveMessage,now)
  }
  function linkTo(url,label){
  const a=node('a','',label);a.href=url;a.target='_blank';a.rel='noopener noreferrer';return a
@@ -2125,11 +2125,11 @@ const face='<circle cx="12" cy="12" r="10"/>'
  signature=sig;items.replaceChildren()
  const add=(...els)=>items.append(...els)
  if(key==='access'){
- add(button(data.locked?t('باز کردن ورود به کلاس','Unlock entry'):t('بستن ورود به کلاس','Lock entry'),()=>load({op:'entry',locked:!data.locked})),button(t('دسترسی شرکت‌کنندگان','Participant permissions'),()=>{modal.close();openPanel(0);accessMenu({preventDefault(){},clientX:0,clientY:0},null,classButton)}))
+ add(button(data.locked?t('باز کردن ورود به اتاق','Unlock entry'):t('بستن ورود به اتاق','Lock entry'),()=>load({op:'entry',locked:!data.locked})),button(t('دسترسی شرکت‌کنندگان','Participant permissions'),()=>{modal.close();openPanel(0);accessMenu({preventDefault(){},clientX:0,clientY:0},null,classButton)}))
  }else if(key==='info'){
  const url=location.origin+'/class/'+encodeURIComponent(data.slug)
  add(node('strong','',data.title),linkTo(url,url),button(t('کپی پیوند','Copy link'),async()=>{try{await navigator.clipboard.writeText(url);error.textContent=t('کپی شد','Copied')}catch{error.textContent=url}}))
- if(host)add(button(t('تغییر عنوان این جلسه','Rename this session'),()=>{const text=prompt(labels.info,data.title);if(text?.trim())load({op:'title',text})}),linkTo('/admin',t('ویرایش تنظیمات کلاس','Edit room settings')))
+ if(host)add(button(t('تغییر عنوان این جلسه','Rename this session'),()=>{const text=prompt(labels.info,data.title);if(text?.trim())load({op:'title',text})}),linkTo('/admin',t('ویرایش تنظیمات اتاق','Edit room settings')))
  }else if(key==='files'){
  for(const f of data.files){
  add(button('↓ '+f.name,async()=>{try{const blob=await rpc('download',{key:f.key}),a=node('a');a.href=URL.createObjectURL(blob);a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)}catch{failure()}}))
@@ -2180,7 +2180,7 @@ const face='<circle cx="12" cy="12" r="10"/>'
  showDialog(panel?t('ویرایش پیوند','Edit link'):labels.links)
  const field=node('input'),error=node('small')
  field.type='url';field.dir='ltr';field.placeholder='https://';field.value=panel?.url||''
- const submit=button(t('نمایش در کلاس','Show in room'),async()=>{
+ const submit=button(t('نمایش در اتاق','Show in room'),async()=>{
  let url
  try{url=new URL(field.value.trim());if(url.protocol!=='https:'||url.username||url.password)throw Error()}
  catch{error.textContent=t('نشانی HTTPS معتبر وارد کنید','Enter a valid HTTPS URL');return}
@@ -2303,7 +2303,7 @@ const face='<circle cx="12" cy="12" r="10"/>'
  for(const key of ['qa','note'])add(labels[key],()=>resourcesView(key))
  }
  add(labels.info,()=>resourcesView('info'))
- add(t('خروج از اتاق','Exit room'),()=>{if(confirm(t('فقط خودتان از کلاس خارج می‌شوید. ادامه می‌دهید؟','Leave the class without ending it for others?')))window.APP.conference.hangup()})
+ add(t('خروج از اتاق','Exit room'),()=>{if(confirm(t('فقط خودتان از اتاق خارج می‌شوید. ادامه می‌دهید؟','Leave the room without ending it for others?')))window.APP.conference.hangup()})
  const controls=controlsByIndex
  menu.replaceChildren()
  if(!editable()){
@@ -2402,8 +2402,8 @@ const face='<circle cx="12" cy="12" r="10"/>'
  utility.append(node('div','',t('پخش صدا','Play sounds')))
  option('soundsReactions',t('واکنش‌ها','Reactions'))
  option('soundsIncomingMessage',t('پیام دریافتی','Incoming message'))
- option('soundsParticipantJoined',t('ورود به کلاس','Participant joined'))
- option('soundsParticipantLeft',t('خروج از کلاس','Participant left'))
+ option('soundsParticipantJoined',t('ورود به اتاق','Participant joined'))
+ option('soundsParticipantLeft',t('خروج از اتاق','Participant left'))
  option('soundsTalkWhileMuted',t('صحبت با میکروفون بسته','Speaking while muted'))
  option('soundsParticipantKnocking',t('ورود به اتاق انتظار','Lobby arrival'))
  utility.style.left=Math.max(4,head.clientWidth-utility.offsetWidth-8)+'px'
@@ -2478,7 +2478,7 @@ const face='<circle cx="12" cy="12" r="10"/>'
  if(!host||!hadRooms)return
  const track=liveMic()
  if(!track){notice(t('ابتدا میکروفون را روشن کنید','Unmute your microphone first'));return}
- if(!confirm(t('صدای میکروفون برای همهٔ اتاق‌ها از طریق سرور کلاس پخش می‌شود. این اعلام رمزگذاری سرتاسری ندارد. شروع شود؟','Broadcast your microphone to all rooms through the class server? This announcement is not end-to-end encrypted.')))return
+ if(!confirm(t('صدای میکروفون برای همهٔ اتاق‌ها از طریق سرور جلسه پخش می‌شود. این اعلام رمزگذاری سرتاسری ندارد. شروع شود؟','Broadcast your microphone to all rooms through the room server? This announcement is not end-to-end encrypted.')))return
  let ctx
  try{
  ctx=new AudioContext({sampleRate:16000})
@@ -2721,9 +2721,9 @@ function sync(){
  const input=pre.querySelector('#premeeting-name-input')
  if(input)input.dir='auto'
  const join=pre.querySelector('[data-testid="prejoin.joinMeeting"]')
- if(join)join.setAttribute('aria-label',t('ورود به کلاس','Join class'))
+ if(join)join.setAttribute('aria-label',t('ورود به اتاق','Join room'))
  const title=pre.querySelector('h1')
- if(title){title.dataset.meetTitle=ticket.name||'Meet';title.setAttribute('aria-label',ticket.name||'Meet')}
+ if(title){title.dataset.meetTitle=ticket.name||t('دیدار ابری','Didar Abri');title.setAttribute('aria-label',ticket.name||t('دیدار ابری','Didar Abri'))}
  }
  if(previous&&previous!==conf){
  mounted?.destroy();mounted=null

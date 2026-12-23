@@ -43,7 +43,7 @@
 .meet-session .watermark,.meet-live .subject{display:none!important}
 .meet-session #videoconference_page:not(.meet-live) #videospace,.meet-session #videoconference_page:not(.meet-live) #new-toolbox{visibility:hidden}
 .meet-session #videoconference_page:not(.meet-live){background:#101112}
-.meet-session #videoconference_page:not(.meet-live)::before{content:'Meet';font:600 22px MeetUI,Arial;color:white;position:absolute;inset:46% 0 auto;text-align:center;pointer-events:none}
+.meet-session #videoconference_page:not(.meet-live)::before{content:'دیدار ابری';font:600 22px MeetUI,Arial;color:white;position:absolute;inset:46% 0 auto;text-align:center;pointer-events:none}
 .meet-live .toolbox-content-items{border-radius:12px;background:#202124}
 .meet-live .toolbox-content-items .toolbox-icon{border-radius:12px!important}
 .meet-live .toolbox-content-items .toolbox-icon:hover{outline:1px solid #92969e}
@@ -499,3 +499,5 @@ body:has(.meet-light,.premeeting-screen[data-light=true]) #notifications-contain
 .meet-room .meet-alert-choice:hover{background:var(--hover)}
 .meet-room .meet-alert-choice input{accent-color:var(--accent);width:16px;height:16px;margin:0}
 .meet-room .meet-alert-choice:has(:disabled){opacity:.55}
+
+html:lang(en).meet-session #videoconference_page:not(.meet-live)::before{content:'Didar Abri'}

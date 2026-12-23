@@ -26,7 +26,7 @@ try{
  for(const path of ['/meet.svg','/meet-brand.js','/manifest.json','/favicon.ico','/meet-icon.png']){
   const response=await fetch(origin.replace('localhost','127.0.0.1')+path)
   assert.equal(response.status,200)
-  if(path.endsWith('.json'))assert.equal((await response.json()).name,'Meet')
+  if(path.endsWith('.json'))assert.equal((await response.json()).name,'دیدار ابری')
   else if(path.endsWith('.svg'))assert.match(await response.text(),/#light:target/)
   else if(path.endsWith('.js'))assert.match(await response.text(),/window.meetBrand/)
   else assert.equal(Buffer.from(await response.arrayBuffer()).readUInt32BE(16),512)
