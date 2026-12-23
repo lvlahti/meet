@@ -1,5 +1,5 @@
 import './settings.js'
-import {content,grant,entryLocked} from './content.mjs'
+import {content,grant,entryLocked,initStorage,usage,purgeRoom} from './content.mjs'
 import http from 'node:http'
 import {DatabaseSync} from 'node:sqlite'
 import {randomBytes,scrypt,timingSafeEqual,createHmac} from 'node:crypto'
@@ -28,10 +28,27 @@ const sessions=new Map(), attempts=new Map()
 setInterval(()=>{for(const m of [sessions,attempts])for(const [k,v] of m)if(v.exp<Date.now())m.delete(k)},60000).unref()
 const read=id=>JSON.parse(db.prepare('SELECT data FROM rooms WHERE id=?').get(id)?.data||'null')
 const clean=r=>({...r,password:!!r.password,guestPassword:!!r.guestPassword,users:r.users.map(({name,role})=>({name,role}))})
-db.exec("CREATE UNIQUE INDEX IF NOT EXISTS room_slug ON rooms(json_extract(data,'$.slug')) WHERE json_extract(data,'$.slug') != ''")
+// Migrate the old global names once. Keep unqualified links reserved for their original rooms.
+if(!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='legacy_links'").get()){
+ db.exec(`BEGIN;
+ CREATE TABLE legacy_links(slug TEXT PRIMARY KEY,room TEXT UNIQUE);
+ INSERT INTO legacy_links SELECT json_extract(data,'$.slug'),id FROM rooms
+ WHERE coalesce(json_extract(data,'$.owner'),'')<>'' AND json_extract(data,'$.slug')<>'';
+ DROP INDEX IF EXISTS room_slug;
+ CREATE UNIQUE INDEX scoped_slug ON rooms(coalesce(json_extract(data,'$.owner'),''),json_extract(data,'$.slug')) WHERE json_extract(data,'$.slug')<>'';
+ COMMIT`)
+}
+const publicPath=r=>'/class/'+(r.owner?r.owner+'/':'')+(r.slug||r.id)
+const lookup=(owner,slug)=>db.prepare("SELECT id FROM rooms WHERE coalesce(json_extract(data,'$.owner'),'')=? AND json_extract(data,'$.slug')=?").get(owner,slug)?.id||(!owner&&db.prepare('SELECT room FROM legacy_links WHERE slug=?').get(slug)?.room)
+
 db.exec('CREATE TABLE IF NOT EXISTS visits(room TEXT,at INTEGER,role TEXT,guest INTEGER); CREATE INDEX IF NOT EXISTS room_visits ON visits(room,at)')
 db.exec('CREATE TABLE IF NOT EXISTS preferences(id INTEGER PRIMARY KEY, data TEXT NOT NULL)')
 db.exec('CREATE TABLE IF NOT EXISTS customers(username TEXT PRIMARY KEY,hash TEXT NOT NULL,roomLimit INTEGER,seatLimit INTEGER,prefs TEXT)')
+for(const [column,type] of [['enabled','INTEGER DEFAULT 1'],['expires','TEXT DEFAULT NULL'],['quota','REAL DEFAULT 50']]){
+ if(!db.prepare('PRAGMA table_info(customers)').all().some(x=>x.name===column))db.exec('ALTER TABLE customers ADD COLUMN '+column+' '+type)
+}
+initStorage(db,dbPath)
+const available=user=>!!user?.enabled&&(!user.expires||Date.now()<Date.parse(user.expires+'T20:30:00Z'))
 const customer=name=>db.prepare('SELECT * FROM customers WHERE username=?').get(name)
 const owned=name=>db.prepare("SELECT data FROM rooms WHERE coalesce(json_extract(data,'$.owner'),'')=? ORDER BY rowid DESC").all(name).map(x=>JSON.parse(x.data))
 const defaults=(owner='')=>owner?(JSON.parse(customer(owner)?.prefs||'null')||{config:MeetSettings.initial,guest:false,version:'initial'}):JSON.parse(db.prepare('SELECT data FROM preferences WHERE id=1').get()?.data||'null')||{config:MeetSettings.initial,guest:false,version:'initial'}
@@ -78,27 +95,48 @@ http.createServer(async(req,res)=>{
  if(path==='/options.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');return res.end(options)}
  if(path==='/IRANYekanXVF.woff2'){res.setHeader('Content-Type','font/woff2');return res.end(yekan)}
  if(path==='/Vazirmatn.woff2'){res.setHeader('Content-Type','font/woff2');return res.end(font)}
- if(!/^\/(admin\/?|class\/[a-zA-Z0-9._-]+)?$/.test(path))fail(404)
+ if(!/^\/(admin\/?|class\/(?:[a-zA-Z0-9._-]+\/)?[a-zA-Z0-9._-]+\/?)?$/.test(path))fail(404)
  res.setHeader('Content-Type','text/html; charset=utf-8');return res.end(html)
  }
- if(req.method==='POST'&&path==='/info'&&req.headers.origin===origin&&req.headers['x-meet-action'])return await content(req,res,read,send)
+ const sid=req.headers.cookie?.match(/(?:^|; )meet=([a-f0-9]+)/)?.[1]
+ const session=sessions.get(sid)
+ const valid=()=>session&&sessions.get(sid)===session&&session.exp>Date.now()&&(!session.owner||available(customer(session.owner)))
+ if(req.method==='POST'&&path==='/info'&&req.headers.origin===origin&&req.headers['x-meet-action']){
+ const room=req.headers['x-meet-room']
+ if(room){
+ if(!valid())fail(401)
+ const record=read(room)
+ if(!record||session.owner&&record.owner!==session.owner)fail(403)
+ return await content(req,res,read,send,{room,version:record.version,host:true,rights:{documents:true},token:'panel-'+sid,until:session.exp,valid})
+ }
+ return await content(req,res,id=>{const record=read(id);return record?.owner&&!available(customer(record.owner))?null:record},send)
+ }
  if(req.method!=='POST'||req.headers.origin!==origin||req.headers['content-type']!=='application/json')fail(403)
  let raw='';req.setEncoding('utf8')
  for await(const part of req){raw+=part;check(raw.length<65536)}
- const b=JSON.parse(raw),sid=req.headers.cookie?.match(/(?:^|; )meet=([a-f0-9]+)/)?.[1]
+ const b=JSON.parse(raw)
  const id=typeof b.id==='string'?b.id:'',r=read(id)
- const session=sessions.get(sid),owner=session?.owner||'',account=owner?customer(owner):null
- const manager=session?.exp>Date.now()&&(!owner||!!account)
+ const manager=valid()
+ if(b.manage&&(!manager||session.owner||typeof b.manage!=='string'||!customer(b.manage)))fail(403)
+ const owner=b.manage||session?.owner||'',account=owner?customer(owner):null
  const mine=room=>(room.owner||'')===owner
  if(path==='/info'){
-  let room=r||JSON.parse(db.prepare("SELECT data FROM rooms WHERE json_extract(data,'$.slug')=?").get(id.toLowerCase())?.data||'null')
+  const parts=id.toLowerCase().split('/')
+  if(parts.length>2||parts.some(x=>!x))fail(404)
+  const namespace=parts.length===2?parts[0]:'',slug=parts.at(-1)
+  const target=lookup(namespace,slug)
+  let room=r||(target?read(target):null)
+  if(!room&&namespace&&/^[a-f0-9]{48}$/.test(slug)){
+   const candidate=read(slug)
+   if(candidate?.owner===namespace)room=candidate
+  }
   // Title fallback is restricted to a signed-in administrator. Random links stay private.
-  if(!room&&manager){
+  if(!room&&manager&&!namespace){
    const matches=owned(owner).filter(x=>x.name.toLowerCase()===id.toLowerCase())
    if(matches.length===1)room=matches[0]
   }
   if(!room||!id)fail(404)
-  return send({id:room.id,name:room.name,guest:room.guest,guestPassword:!!room.guestPassword,password:!!room.password,active:room.active!==false})
+  return send({id:room.id,path:publicPath(room),version:room.version,name:room.name,guest:room.guest,guestPassword:!!room.guestPassword,password:!!room.password,active:room.active!==false&&(!room.owner||available(customer(room.owner)))})
  }
 
  if(['/login','/join'].includes(path)){
@@ -111,19 +149,21 @@ http.createServer(async(req,res)=>{
  const user=name&&name!=='admin'?customer(name):null
  if(typeof b.password!=='string'||!await verify(b.password,user?.hash||admin)||name&&name!=='admin'&&!user)fail(403)
  if(user&&customer(name)?.hash!==user.hash)fail(403)
+ if(user&&!available(customer(name)))fail(423)
  sessions.delete(sid)
  const token=random();sessions.set(token,{owner:user?.username||'',exp:Date.now()+8*3600000})
  res.setHeader('Set-Cookie','meet='+token+'; Path=/; HttpOnly; SameSite=Strict'+(secure?'; Secure':''))
  return send({})
  }
  if(!r)fail(404)
- if(r.active===false)fail(423)
+ if(r.active===false||r.owner&&!available(customer(r.owner)))fail(423)
  const issue=u=>{
+  if(r.owner&&!available(customer(r.owner)))fail(423)
   if(u.role!=='host'&&entryLocked(r))fail(423)
   const member=randomBytes(16).toString('hex'),video=ticket(r,u,member)
   if(video)db.prepare('INSERT INTO visits VALUES (?,?,?,?)').run(id,Date.now(),u.role,Number(b.guest===true&&!b.manager))
   const config=mergeSettings(defaults(r.owner).config,r.config)
-  return send({role:u.role,access:video?grant(r,u.role,config,member,u.name):null,displayName:u.name,name:r.name,config,video})
+  return send({path:publicPath(r),version:r.version,role:u.role,access:video?grant(r,u.role,config,member,u.name):null,displayName:u.name,name:r.name,config,video})
  }
  if(b.manager===true){
   if(!manager)fail(401)
@@ -141,23 +181,33 @@ http.createServer(async(req,res)=>{
  }
  if(!manager)fail(401)
  if(r&&!mine(r))fail(403)
- if(path==='/list'&&b.profile)return send({username:owner,admin:!owner,roomLimit:account?.roomLimit,seatLimit:account?.seatLimit})
+ if(path==='/list'&&typeof b.checkSlug==='string'){
+  const slug=b.checkSlug.trim().toLowerCase()
+  check(/^[a-z0-9][a-z0-9._-]{1,39}$/.test(slug))
+  const taken=lookup(owner,slug)
+  return send({available:!taken||taken===id})
+ }
+ if(path==='/list'&&b.profile)return send({username:owner,admin:!owner,quota:account?.quota,bytes:usage(owner),expires:account?.expires,roomLimit:account?.roomLimit,seatLimit:account?.seatLimit})
  if(b.customers===true){
   if(owner)fail(403)
-  if(path==='/list')return send(db.prepare('SELECT username,roomLimit,seatLimit FROM customers ORDER BY username').all().map(x=>({...x,used:owned(x.username).length})))
+  if(path==='/list')return send(db.prepare('SELECT username,roomLimit,seatLimit,enabled,expires,quota FROM customers ORDER BY username').all().map(x=>({...x,available:available(x),bytes:usage(x.username),used:owned(x.username).length})))
   if(path!=='/save')fail(404)
   const username=String(b.username||'').trim().toLowerCase(),{roomLimit,seatLimit}=b
   check(/^[a-z0-9][a-z0-9._-]{2,47}$/.test(username)&&username!=='admin')
   check([roomLimit,seatLimit].every(n=>Number.isSafeInteger(n)&&n>0&&n<=10000))
   const prior=customer(username)
+  const quota=b.quota??prior?.quota??50,enabled=Number(b.enabled===undefined?prior?.enabled??1:b.enabled===true),expires=b.expires===undefined?prior?.expires||null:b.expires||null
+  check(Number.isFinite(quota)&&quota>=0.01&&quota<=100000)
+  check(!expires||typeof expires==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(expires)&&new Date(expires).toISOString().slice(0,10)===expires)
   if(Boolean(prior)!==(b.edit===true))fail(409)
   check(prior&&!b.password||typeof b.password==='string'&&b.password.length>=12)
   const secret=b.password?await hash(b.password):prior.hash
   const existing=owned(username)
   if(existing.length>roomLimit||existing.some(x=>x.capacity>seatLimit))fail(413)
   if(customer(username)?.hash!==prior?.hash)fail(409)
-  db.prepare('INSERT INTO customers(username,hash,roomLimit,seatLimit) VALUES(?,?,?,?) ON CONFLICT(username) DO UPDATE SET hash=excluded.hash,roomLimit=excluded.roomLimit,seatLimit=excluded.seatLimit').run(username,secret,roomLimit,seatLimit)
-  if(prior&&b.password)for(const [key,value] of sessions)if(value.owner===username)sessions.delete(key)
+  if(usage(username)>quota*1024**3)fail(507)
+  db.prepare('INSERT INTO customers(username,hash,roomLimit,seatLimit,enabled,expires,quota) VALUES(?,?,?,?,?,?,?) ON CONFLICT(username) DO UPDATE SET hash=excluded.hash,roomLimit=excluded.roomLimit,seatLimit=excluded.seatLimit,enabled=excluded.enabled,expires=excluded.expires,quota=excluded.quota').run(username,secret,roomLimit,seatLimit,enabled,expires,quota)
+  if(prior&&(b.password||!available({enabled,expires})))for(const [key,value] of sessions)if(value.owner===username)sessions.delete(key)
   return send({})
  }
  if(path==='/logout'){sessions.delete(sid);return send({})}
@@ -184,13 +234,13 @@ http.createServer(async(req,res)=>{
  if(path==='/save'&&b.remove===true){
   if(!r||r.version!==b.version)fail(409)
   db.exec('BEGIN')
-  try{db.prepare('DELETE FROM visits WHERE room=?').run(id);db.prepare('DELETE FROM rooms WHERE id=?').run(id);db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}
+  try{purgeRoom(id);db.prepare('DELETE FROM legacy_links WHERE room=?').run(id);db.prepare('DELETE FROM visits WHERE room=?').run(id);db.prepare('DELETE FROM rooms WHERE id=?').run(id);db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}
   return send({})
  }
- if(path==='/list')return send(owned(owner).map(clean))
+ if(path==='/list')return send(owned(owner).map(x=>({...clean(x),bytes:db.prepare("SELECT coalesce(sum(bytes),0) AS n FROM assets WHERE room=?").get(x.id).n})))
  if(path!=='/save')fail(404)
  check(!id||r);check(b.name.trim()&&b.name.length<=100&&Array.isArray(b.users)&&b.users.length<=100)
- const slug=(b.slug||'').trim().toLowerCase()
+ const slug=(b.slug||'').trim().toLowerCase()||random().slice(0,12)
  check(!slug||/^[a-z0-9][a-z0-9._-]{1,39}$/.test(slug))
  const config=MeetSettings.normalize(b.config)
  const users=[]
@@ -205,8 +255,10 @@ http.createServer(async(req,res)=>{
  check(Number.isSafeInteger(capacity)&&capacity>=(owner?1:0)&&capacity<=10000)
  const room={owner,capacity,guestPassword,slug,active:b.active!==false,created:r?r.created||null:Date.now(),updated:Date.now(),id:id||random(),version:random(),name:b.name.trim(),users,guest:b.guest===true,password:b.clear?'':b.password?await hash(b.password):r?.password||'',config}
  if(id&&(!r||r.version!==b.version||read(id)?.version!==r.version))fail(409)
- if(sessions.get(sid)!==session||session.exp<=Date.now())fail(401)
- if(slug&&db.prepare("SELECT 1 FROM rooms WHERE json_extract(data,'$.slug')=? AND id<>?").get(slug,id))fail(422)
+ if(!valid())fail(401)
+ const taken=lookup(owner,slug)
+ if(taken&&taken!==id)fail(422)
+ if(id&&r.slug!==slug)db.prepare('DELETE FROM legacy_links WHERE room=?').run(id)
  if(owner){
  const limits=customer(owner)
  if(capacity>limits.seatLimit||!id&&owned(owner).length>=limits.roomLimit)fail(413)

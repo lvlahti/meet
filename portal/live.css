@@ -501,3 +501,6 @@ body:has(.meet-light,.premeeting-screen[data-light=true]) #notifications-contain
 .meet-room .meet-alert-choice:has(:disabled){opacity:.55}
 
 html:lang(en).meet-session #videoconference_page:not(.meet-live)::before{content:'Didar Abri'}
+
+.meet-room .meet-modal-body .meet-saved-file{display:flex;gap:12px;justify-content:space-between;align-items:center;text-align:start;padding:12px;background:var(--hover);border-radius:8px;overflow-wrap:anywhere}
+.meet-room .meet-saved-file small{color:var(--accent);flex:none}

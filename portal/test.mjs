@@ -1,7 +1,8 @@
+import {DatabaseSync} from 'node:sqlite'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 import assert from 'node:assert/strict'
-import {mkdtempSync,unlinkSync,rmdirSync,writeFileSync} from 'node:fs'
+import {mkdtempSync,rmSync,unlinkSync,rmdirSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 const dir=mkdtempSync(join(tmpdir(),'meet-')),DB=join(dir,'test.sqlite'),origin='http://localhost:3186',password='test-credentials-123'
@@ -19,7 +20,7 @@ async function post(path,b={},status=200){
 }
 try{
  await start()
- for(const path of ['/admin','/class/design-01','/demo']){
+ for(const path of ['/admin','/class/academy/test','/class/design-01','/demo']){
   const html=await (await fetch(origin.replace('localhost','127.0.0.1')+path)).text()
   assert.match(html,/src="\/meet-brand\.js"/)
  }
@@ -303,6 +304,75 @@ try{
  await post('save',{...account,edit:true,password:'test-new-password'})
  cookie=clientCookie
  await post('list',{},401)
+ await post('login',{password})
+ const manage='academy'
+ assert.equal((await post('list',{manage}))[0].id,created.id)
+ const plan={...account,edit:true,password:'',roomLimit:2,quota:0.01}
+ await post('save',{...plan,enabled:false})
+ await post('login',{username:manage,password:'test-new-password'},423)
+ await post('join',{...visitor,guestPass:course.guestPassword},423)
+ await post('save',{...plan,enabled:true,expires:'2020-01-01'})
+ await post('login',{username:manage,password:'test-new-password'},423)
+ await post('save',{...plan,expires:''})
+ const top=await post('save',{...course,name:'Main',slug:'shared-link'})
+ const secondRoom=await post('save',{manage,...course,name:'Second',slug:'shared-link'})
+ assert.equal((await post('info',{id:'academy/SHARED-link'})).id,secondRoom.id)
+ assert.equal((await post('info',{id:'shared-link'})).id,top.id)
+ await post('info',{id:'other/shared-link'},404)
+ assert.equal((await post('list',{manage,checkSlug:'shared-link'})).available,false)
+ assert.equal((await post('list',{manage,checkSlug:'shared-link',id:secondRoom.id})).available,true)
+ assert.equal((await post('join',{manage,id:secondRoom.id,manager:true})).path,'/class/academy/shared-link')
+ await post('save',{manage,...course,id:created.id,version:created.version,slug:'Shared-Link'},422)
+ cookie=''
+ await post('login',{username:manage,password:'test-new-password'})
+ await post('list',{manage},403)
+ const management={'x-meet-room':created.id,cookie}
+ await share('','assets',{}, {...management,'x-meet-room':sample.id},403)
+ const fileData=await share('','start',{name:'a.mp4',size:4},management)
+ const mh={...management,'x-meet-file':fileData.key,'x-meet-offset':'0'}
+ await share('','chunk','test',mh)
+ await share('','finish',{},mh)
+ assert.equal((await post('list',{profile:true})).bytes,4)
+ const sessionHost=await post('join',{manager:true,id:created.id})
+ await share(sessionHost.access,'layout',layout)
+ await share(sessionHost.access,'asset-open',fileData)
+ await share(sessionHost.access,'ending',{message:'End'})
+ const other=await post('join',{manager:true,id:secondRoom.id})
+ await share(other.access,'start',{name:'limit.mp4',size:Math.floor(0.01*1024**3)}, {},507)
+ await share(other.access,'asset-open',fileData,{},404)
+ assert.equal((await share(other.access,'assets')).length,0)
+ await stop();await start()
+ cookie=''
+ await post('login',{password})
+ const again=await post('join',{manager:true,manage,id:created.id})
+ assert.deepEqual((await share(again.access,'rights')).layout.boxes,layout.boxes)
+ assert.equal((await share(again.access,'status')).key,fileData.key)
+ assert.equal(await share(again.access,'view',fileData),'test')
+ await share(again.access,'stop',fileData)
+ assert.equal((await share(again.access,'assets')).length,1)
+ await share(again.access,'asset-remove',fileData,{},403)
+ await share('','asset-remove',fileData,{...management,cookie})
+ assert.equal((await post('list',{manage,profile:true})).bytes,0)
+ const last=await share(again.access,'start',{name:'img.png',size:4})
+ const lastHeaders={'x-meet-file':last.key,'x-meet-offset':'0'}
+ await share(again.access,'chunk','data',lastHeaders)
+ await share(again.access,'finish',{},lastHeaders)
+ assert.equal((await post('list',{manage,profile:true})).bytes,4)
+ await post('save',{manage,remove:true,id:created.id,version:created.version})
+ assert.equal((await post('list',{manage,profile:true})).bytes,0)
+ await share(again.access,'assets',{},{},403)
+ // Simulate a pre-namespace installation with an existing customer link.
+ await stop()
+ const old=new DatabaseSync(DB)
+ old.exec("DROP INDEX scoped_slug; DROP TABLE legacy_links")
+ old.prepare("UPDATE rooms SET data=json_set(data,'$.slug','legacy-test') WHERE id=?").run(secondRoom.id)
+ old.exec("CREATE UNIQUE INDEX room_slug ON rooms(json_extract(data,'$.slug')) WHERE json_extract(data,'$.slug') != ''")
+ old.close()
+ await start()
+ assert.equal((await post('info',{id:'legacy-test'})).path,'/class/academy/legacy-test')
+ assert.equal((await post('info',{id:'academy/legacy-test'})).id,secondRoom.id)
+ await post('login',{password})
+ await post('save',{...course,slug:'legacy-test'},422)
  console.log('PASS')
-}finally{if(child.exitCode===null)await stop();unlinkSync(DB);rmdirSync(dir)}
+}finally{if(child.exitCode===null)await stop();unlinkSync(DB);rmSync(DB+'.files',{recursive:true,force:true});rmdirSync(dir)}
 

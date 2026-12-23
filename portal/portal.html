@@ -141,11 +141,18 @@ main:has(.welcome){max-width:1110px;margin-block:0}
 .pref .choices button[aria-pressed=true]{background:var(--accent);color:var(--on)}
 .pref:has(.choices){grid-template-columns:minmax(0,1fr) minmax(170px,36%)}
 @media(max-width:760px){.welcome{display:block;padding:26px 0}.intro{text-align:center}.intro .meet-cloud{margin:auto;width:114px;height:72px}.intro h1{font-size:38px;margin:6px 0}.intro h2{font-size:18px}.intro p{font-size:14px;margin:auto}.welcome #signIn{margin:24px auto;max-width:410px;padding:20px}.clientRow{grid-template-columns:1fr 1fr}.pref:has(.choices){grid-template-columns:1fr}.intro:before{inset:0}}
+.grid .roomLibrary{padding:0;min-height:24px;color:var(--hint);font-size:12px;border:0}
+.grid .roomLibrary:hover{color:var(--accent)}
+#storage{font-variant-numeric:tabular-nums}
+#assets article button{padding-inline:9px}
+.clientRow{grid-template-columns:1.35fr 1fr 1fr 1fr auto;cursor:pointer}.clientRow:hover{border-color:var(--accent)}
+.clientRow .ownerName{display:block;color:var(--accent);font-size:16px;border:0;padding:0}
+@media(max-width:900px){.clientRow{grid-template-columns:1fr 1fr}}
 </style>
 <header><div><span class=push><strong dir=ltr><span class="meet-cloud" aria-hidden="true"></span><span id=brandName dir=auto>دیدار ابری</span></strong></span><button id=theme></button><button id=lang></button><button hidden id=logout></button></div></header>
 <div role=alert id=err></div><main id=app></main>
 <script src="/settings.js"></script><script>
-const $=id=>document.getElementById(id),app=$('app'),err=$('err'),id=location.pathname.split('/')[2],isClass=location.pathname.startsWith('/class/')
+const $=id=>document.getElementById(id),app=$('app'),err=$('err'),id=location.pathname.split('/').slice(2).filter(Boolean).join('/'),isClass=location.pathname.startsWith('/class/')
 let en=localStorage.locale==='en',view,rooms=[],editing,live=false
 const t=(a,b)=>en?b:a,esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
 const paths={
@@ -162,10 +169,10 @@ function icon(k){return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none"
 function dashboard(){
  const num=n=>n.toLocaleString(en?'en-US':'fa-IR')
  const copy=t('کپی لینک','Copy link'),more=t('گزینه‌های اتاق','Room options')
- shell(1,labels()[1]);$('content').innerHTML='<div class="row heading"><h1>'+t('اتاق‌های من','My rooms')+(profile.roomLimit?' <small>'+num(rooms.length)+' / '+num(profile.roomLimit)+'</small>':'')+'</h1><button '+(rooms.length>=profile.roomLimit?'disabled':'')+' class=primary onclick="editor()">'+icon('plus')+t('ایجاد اتاق','New room')+'</button></div>'+
+ shell(1,labels()[1]);$('content').innerHTML='<div class="row heading"><h1>'+(manage?t('اتاق‌های ','Rooms of ')+esc(manage):t('اتاق‌های من','My rooms'))+(profile.roomLimit?' <small>'+num(rooms.length)+' / '+num(profile.roomLimit)+'</small>':'')+'</h1><button '+(rooms.length>=profile.roomLimit?'disabled':'')+' class=primary onclick="editor()">'+icon('plus')+t('ایجاد اتاق','New room')+'</button></div>'+
  (!rooms.length?'<p class=empty>'+t('هنوز اتاقی نساخته‌اید','No rooms yet')+'</p>':
  '<div class="grid cols"><span>'+t('نام اتاق','Room')+'</span><span>'+t('حساب‌ها','Accounts')+'</span><span>'+t('دسترسی','Access')+'</span></div>'+
- rooms.map((r,i)=>`<article class="grid"><b><bdi>${esc(r.name)}</bdi></b>
+ rooms.map((r,i)=>`<article class="grid"><b><bdi>${esc(r.name)}</bdi><br><button class=roomLibrary onclick="roomFiles(${i})">${t('فایل‌های اتاق','Room files')} · <bdi>${sizeText(r.bytes||0)}</bdi></button></b>
  <span class=count>${num(r.users.length)} ${t('حساب',r.users.length===1?'account':'accounts')}</span>
  <span class=access>${icon(r.guest?'open':'closed')}${r.active===false?t('غیرفعال','Inactive'):r.guest?t('مهمان مجاز','Guests allowed'):t('فقط اعضا','Members only')}</span>
  <div class=actions><button type=button onclick="hostJoin(rooms[${i}].id)" ${r.active===false?'disabled':''}>${t('ورود','Join')}</button>
@@ -212,8 +219,11 @@ $('lang').onclick=()=>{if(live&&!confirm(t('برای تغییر زبان از ت
  if(view){const open=app.querySelector("details")?.open;view();if(open)app.querySelector("details").open=true;app.querySelectorAll('input,select').forEach((x,i)=>{if(old[i])[x.value,x.checked]=old[i]});$("filter")?.oninput();$("slug")?.oninput();syncChoices()}}
 prefs()
 async function api(path,data={}){
+ if(manage&&(['save','list'].includes(path)||path==='join'&&data.manager)&&!data.customers)data={...data,manage}
  const res=await fetch('/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
  if(res.status===401){login();return}
+ if(res.status===507)throw Error(t('سهمیه از فضای مصرف‌شده کمتر است. ابتدا چند فایل حذف کنید.','Delete files before reducing the quota below current usage.'))
+ if(path==='login'&&res.status===423)throw Error(t('حساب غیرفعال یا منقضی است.','Account disabled or expired.'))
  if(res.status===413)throw Error(t('تعداد اتاق‌ها یا ظرفیت آن‌ها از سقف حساب بیشتر است.','Room count or capacity exceeds the account limit.'))
  if(data.customers&&res.status===400)throw Error(t('نام کاربری باید ۳ تا ۴۸ نویسهٔ انگلیسی باشد. نام admin رزرو شده است.','Use 3–48 characters. The name admin is reserved.'))
  if(data.customers&&res.status===409)throw Error(t('نام کاربری تکراری است یا حساب تغییر کرده است.','Username taken or account changed.'))
@@ -227,10 +237,10 @@ async function api(path,data={}){
 window.onunhandledrejection=e=>err.textContent=e.reason.message
 function page(fn){view=fn;err.textContent='';fn()}
 const pass=(key,required='')=>'<input type=password autocomplete=new-password id="'+key+'" '+required+'>'
-let profile={admin:true}
+let profile={admin:true},manage=''
 function login(){
  document.body.classList.remove('admin');$('logout').hidden=true
- rooms=[];profile={}
+ rooms=[];profile={};manage=''
  page(()=>{
  app.innerHTML=`<div class=welcome>
  <section class=intro>
@@ -248,36 +258,108 @@ function login(){
  })
 }
 async function customers(){
+ manage=''
+ rooms=[];profile={admin:true}
  const rows=await api('list',{customers:true})
  if(!rows)return
  page(()=>{
  shell(4,labels()[4])
  $('content').innerHTML='<div class="row heading"><h1>'+labels()[4]+'</h1><button id=newCustomer class=primary>'+icon('plus')+t('افزودن مشتری','Add customer')+'</button></div><div id=customerForm></div>'+
- (rows.length?rows.map((x,i)=>`<article class=clientRow><bdi>${esc(x.username)}</bdi><span>${formatNum(x.used)} ${t('از','of')} ${formatNum(x.roomLimit)} ${t('اتاق','rooms')}</span><span>${formatNum(x.seatLimit)} ${t('نفر در هر اتاق','seats per room')}</span><button data-client="${i}">${t('ویرایش','Edit')}</button></article>`).join(''):'<p class=empty>'+t('هنوز حساب مشتری نساخته‌اید.','No customer accounts yet.')+'</p>')
+ (rows.length?rows.map((x,i)=>`<article class=clientRow data-owner="${i}"><div><button class=ownerName>${esc(x.username)}</button><small>${!x.enabled?t('غیرفعال','Disabled'):!x.available?t('منقضی','Expired'):t('فعال','Active')} · ${esc(x.expires||t('بدون انقضا','No expiry'))}</small></div><span>${formatNum(x.used)} ${t('از','of')} ${formatNum(x.roomLimit)} ${t('اتاق','rooms')}</span><span>${formatNum(x.seatLimit)} ${t('نفر در هر اتاق','seats per room')}</span><bdi>${quotaText(x)}</bdi><button data-client="${i}">${t('ویرایش','Edit')}</button></article>`).join(''):'<p class=empty>'+t('هنوز حساب مشتری نساخته‌اید.','No customer accounts yet.')+'</p>')
  function edit(x){
  $('customerForm').innerHTML=`<form id=client><div class=properties>
  <label>${t('نام کاربری','Username')}<input id=clientName dir=ltr required pattern="[A-Za-z0-9][A-Za-z0-9._\\-]{2,47}" value="${esc(x?.username)}" ${x?'readonly':''} placeholder="example"></label>
  <label>${t('رمز عبور','Password')}${pass('clientPass','minlength=12 '+(x?'':'required'))}<small>${x?t('خالی بماند تا رمز حفظ شود','Leave blank to keep'):t('حداقل ۱۲ نویسه','At least 12 characters')}</small></label>
  <label>${t('حداکثر اتاق‌ها','Room limit')}<input required id=roomLimit type=number min=1 max=10000 value="${x?.roomLimit??3}"></label>
  <label>${t('ظرفیت هر اتاق با میزبان','Seats including host')}<input required id=seatLimit type=number min=1 max=10000 value="${x?.seatLimit??20}"></label>
+ <label>${t('فضای مشترک همهٔ اتاق‌ها (گیگابایت)','Total storage (GB)')}<input id=quota type=number min=0.01 max=100000 step=0.01 required value="${x?.quota??50}"></label>
+ <label>${t('تاریخ انقضا (میلادی، پایان روز به وقت تهران)','Expires at end of day in Tehran')}<input id=expires type=date value="${esc(x?.expires)}"><small>${t('خالی یعنی بدون انقضا','Leave blank for no expiry')}</small></label>
+ ${check('enabled',t('حساب فعال','Account active'),!x||!!x.enabled)}
  </div><div class=row><button type=submit>${t('ذخیره','Save')}</button><button id=cancelCustomer type=button>${t('انصراف','Cancel')}</button></div></form>`
  $('cancelCustomer').onclick=()=>{$('customerForm').replaceChildren()}
  $('client').onsubmit=async e=>{
  e.preventDefault();err.textContent=''
- if(await api('save',{customers:true,edit:!!x,username:$('clientName').value,password:$('clientPass').value,roomLimit:$('roomLimit').valueAsNumber,seatLimit:$('seatLimit').valueAsNumber}))customers()
+ if(await api('save',{customers:true,edit:!!x,username:$('clientName').value,password:$('clientPass').value,roomLimit:$('roomLimit').valueAsNumber,seatLimit:$('seatLimit').valueAsNumber,quota:$('quota').valueAsNumber,enabled:$('enabled').checked,expires:$('expires').value}))customers()
  }
  }
  $('newCustomer').onclick=()=>edit()
+ for(const row of app.querySelectorAll('[data-owner]'))row.onclick=e=>{
+ if(e.target.closest('[data-client]'))return
+ manage=rows[row.dataset.owner].username;list()
+ }
  for(const btn of app.querySelectorAll('[data-client]'))btn.onclick=()=>edit(rows[btn.dataset.client])
  })
 }
 $('logout').onclick=async()=>{await api('logout');login()}
+const sizeText=n=>{
+ const i=Math.min(3,Math.floor(Math.log2(Math.max(1,n))/10))
+ return formatNum(Number((n/1024**i).toFixed(2)))+' '+['B','KB','MB','GB'][i]
+}
+const quotaText=x=>sizeText(x.bytes||0)+(x.quota?' / '+formatNum(x.quota)+' GB':'')
+async function roomFiles(i=0){
+ if(!rooms.length)return list()
+ page(()=>{
+ const room=rooms[i]
+ shell(5,labels()[5])
+ $('content').innerHTML=`<div class="row heading"><h1>${labels()[5]}</h1><bdi id=storage>${quotaText(profile)}</bdi></div>
+ <p>${t('فضای مصرفی همهٔ اتاق‌ها شامل فایل‌های اصلی و صفحه‌های تبدیل‌شده است.','Storage across all rooms includes originals and converted pages.')}</p>
+ <label>${t('اتاق','Room')}<select id=fileRoom>${rooms.map((x,n)=>'<option value="'+n+'" '+(n===i?'selected':'')+'>'+esc(x.name)+' · '+sizeText(x.bytes||0)+'</option>').join('')}</select></label>
+ <div class=row><input type=file hidden id=upload><button class=primary id=addFile>${icon('plus')}${t('افزودن فایل','Add file')}</button><small>${t('سند، تصویر، فیلم یا صدا تا ۱۰۰ مگابایت','Documents, images, video or audio up to 100 MB')}</small></div>
+ <p id=transfer role=status></p><div id=assets></div>`
+ const target=$('assets'),status=$('transfer'),picker=$('upload'),add=$('addFile')
+ $('fileRoom').onchange=e=>roomFiles(Number(e.target.value))
+ async function request(action,data={},headers={}){
+ const res=await fetch('/info',{method:'POST',headers:{'X-Meet-Room':room.id,'X-Meet-Action':action,...headers},body:data instanceof Blob?data:JSON.stringify(data)})
+ if(!res.ok)throw Error(res.status===507?t('فضای کافی ندارید','Storage quota exceeded'):res.status===415?t('نوع فایل پشتیبانی نمی‌شود','Unsupported file type'):res.status===422?t('تبدیل سند ممکن نشد','Conversion failed'):t('درخواست فایل انجام نشد. دوباره تلاش کنید.','File request failed. Please retry.'))
+ return action==='asset-get'?res.blob():res.json()
+ }
+ async function refresh(){
+ const files=await request('assets')
+ if(!target.isConnected)return
+ profile.bytes-=room.bytes||0
+ room.bytes=files.reduce((n,f)=>n+f.bytes,0)
+ profile.bytes+=room.bytes
+ $('storage').textContent=quotaText(profile)
+ $('fileRoom').options[i].textContent=room.name+' · '+sizeText(room.bytes)
+ target.innerHTML=files.length?files.map((f,n)=>`<article><div><bdi>${esc(f.name)}</bdi><br><small>${dateLabel(f.created)} · <bdi>${sizeText(f.bytes)}</bdi></small></div><button data-download="${n}">${t('دریافت','Download')}</button><button data-remove="${n}">${t('حذف','Delete')}</button></article>`).join(''):'<p>'+t('هنوز فایلی در این اتاق نیست.','No saved files in this room.')+'</p>'
+ for(const btn of target.querySelectorAll('[data-download]'))btn.onclick=async()=>{
+ const f=files[btn.dataset.download],a=document.createElement('a')
+ a.href=URL.createObjectURL(await request('asset-get',{key:f.key}));a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+ }
+ for(const btn of target.querySelectorAll('[data-remove]'))btn.onclick=async()=>{
+ const f=files[btn.dataset.remove]
+ if(confirm(t('این فایل از سرور حذف شود؟ ','Permanently delete this file? ')+f.name)){await request('asset-remove',{key:f.key});await refresh()}
+ }
+ }
+ add.onclick=()=>picker.click()
+ picker.onchange=async()=>{
+ const file=picker.files[0];if(!file)return
+ picker.value=''
+ if(!file.size||file.size>100*1024**2){status.textContent=t('حجم فایل باید بین یک بایت و ۱۰۰ مگابایت باشد','Choose a file up to 100 MB');return}
+ const menu=$('fileRoom')
+ menu.disabled=add.disabled=true
+ try{
+ const {key}=await request('start',{name:file.name,size:file.size})
+ const headers={'X-Meet-File':key}
+ for(let n=0;n<file.size;){
+ const reply=await request('chunk',file.slice(n,n+720*1024),{...headers,'X-Meet-Offset':String(n)})
+ n=reply.n;status.textContent=formatNum(Math.round(100*n/file.size))+'%'
+ }
+ status.textContent=t('در حال آماده‌سازی…','Preparing…')
+ while((await request('finish',{},headers)).wait)await new Promise(resolve=>setTimeout(resolve,900))
+ status.textContent=t('فایل ذخیره شد','Saved');await refresh()
+ }catch(e){status.textContent=e.message}finally{menu.disabled=add.disabled=false}
+ }
+ refresh()
+ })
+}
 async function list(){
  const who=await api('list',{profile:true});if(!who)return;profile=who
  const data=await api('list');if(!data)return;rooms=data;policy=await api('list',{preferences:true});if(!policy)return;$('logout').hidden=false
  page(dashboard);inspectServices()
 }
-const link=i=>location.origin+'/class/'+(rooms[i].slug||rooms[i].id)
+const roomPrefix=r=>'/class/'+(r.owner||profile.username?(r.owner||profile.username)+'/':'')
+const link=i=>location.origin+roomPrefix(rooms[i])+(rooms[i].slug||rooms[i].id)
 const check=(key,label,checked=false)=>'<label><input type="checkbox" id="'+key+'" '+(checked?'checked':'')+'> '+label+'</label>'
 function member(user={role:'participant'}){
  const row=document.createElement('div')
@@ -309,6 +391,7 @@ function member(user={role:'participant'}){
  $('members').append(row)
 }
 Object.assign(paths,{
+ fileBox:'M3 5h7l2 3h9v12H3z',
  tune:'M3 6h5m4 0h9M3 18h10m4 0h4M8 3h4v6H8zM13 15h4v6h-4z',
  rooms:'M3 5h2m4 0h12M3 12h2m4 0h12M3 19h2m4 0h12',
  people:'M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M8.5 3a4 4 0 1 0 0 8 4 4 0 1 0 0-8M16 4a4 4 0 0 1 0 7m1 3a5 5 0 0 1 5 5v2',
@@ -319,10 +402,10 @@ Object.assign(paths,{
 })
 const formatNum=n=>n.toLocaleString(en?'en-US':'fa-IR')
 const dateLabel=d=>d?new Date(d).toLocaleString(en?'en-GB':'fa-IR',{dateStyle:'medium',timeStyle:'short'}):'—'
-const labels=()=>[t('وضعیت','Overview'),t('فهرست اتاق‌ها','Rooms'),t('کاربران','Users'),t('پیش‌فرض اتاق‌ها','Room defaults'),t('مشتریان','Customers')]
+const labels=()=>[t('وضعیت','Overview'),t('فهرست اتاق‌ها','Rooms'),t('کاربران','Users'),t('پیش‌فرض اتاق‌ها','Room defaults'),t('مشتریان','Customers'),t('فایل‌های اتاق‌ها','Room files')]
 function shell(active,title){
  document.body.classList.add('admin')
- app.innerHTML='<aside>'+['overview','rooms','people','tune',...(profile.admin?['people']:[])].map((p,i)=>'<button type=button class="'+(i===active?'selected':'')+'" onclick="navigate('+i+')">'+icon(p)+labels()[i]+'</button>').join('')+'</aside><section id=workspace><div class=crumb>'+t('مدیریت','Admin')+' &nbsp; / &nbsp; '+title+'</div><div id=content></div></section>'
+ app.innerHTML='<aside>'+['overview','rooms','people','tune',profile.admin||manage?'people':null,rooms.length?'fileBox':null].map((p,i)=>!p?'':'<button type=button class="'+(i===active?'selected':'')+'" onclick="navigate('+i+')">'+icon(p)+labels()[i]+'</button>').join('')+'</aside><section id=workspace><div class=crumb>'+t('مدیریت','Admin')+(manage?' / <bdi>'+esc(manage)+'</bdi> <button onclick=\"manage=\'\';list()\">'+t('بازگشت به پنل مدیر','Back to admin')+'</button>':'')+' &nbsp; / &nbsp; '+title+'</div><div id=content></div></section>'
 }
 
 async function overview(){
@@ -346,7 +429,8 @@ async function overview(){
 }
 function navigate(i){
  if($('editForm')?.dataset.dirty&&!confirm(t('تغییرات ذخیره نشده کنار گذاشته شود؟','Discard unsaved changes?')))return
- if(i===4&&profile.admin)return customers()
+ if(i===4&&(profile.admin||manage))return customers()
+ if(i===5)return roomFiles()
  if(i===1)return list()
  if(i===3)return preferences()
  page(()=>{
@@ -567,14 +651,29 @@ function editor(r={active:true,users:[],guest:policy.guest,config:{}},start=0){
  const form=$('editForm')
  form.dataset.dirty=dirty
  form.oninput=e=>{if(e.target!==$('filter'))form.dataset.dirty=1}
- $('slug').oninput=()=>$('sampleLink').textContent=(location.host||'meet.lvlahti.ir')+'/class/'+($('slug').value.trim().toLowerCase()||r.id||'…')
+ let delayedCheck
+ $('slug').oninput=()=>{
+ clearTimeout(delayedCheck)
+ const field=$('slug'),preview=$('sampleLink'),slug=field.value.trim().toLowerCase()
+ const url=(location.host||'meet.lvlahti.ir')+roomPrefix(r)+slug
+ field.setCustomValidity('')
+ preview.textContent=slug?url:t('خالی بگذارید تا پیوند ساخته شود','Leave blank to generate a link')
+ if(!/^[a-z0-9][a-z0-9._-]{1,39}$/.test(slug))return
+ delayedCheck=setTimeout(async()=>{
+ const reply=await api('list',{checkSlug:slug,id:r.id})
+ if(!reply||!field.isConnected||field.value.trim().toLowerCase()!==slug)return
+ const error=t('این پیوند قبلاً استفاده شده','This link is taken')
+ preview.textContent=url+' · '+(reply.available?t('آزاد است','Available'):error)
+ field.setCustomValidity(reply.available?'':error)
+ },350)
+ }
  $('slug').oninput()
  $('filter').oninput=filterSettings
  if(r.id){
  historyFor(r)
  $('copyRoom').onclick=()=>copyLink($('copyRoom'),rooms.findIndex(x=>x.id===r.id))
  $('removeRoom').onclick=async()=>{
- if(confirm(t('اتاق، کاربران و تاریخچه آن حذف شوند؟','Delete this room, accounts and history?'))){
+ if(confirm(t('اتاق، همهٔ فایل‌ها، کاربران و تاریخچهٔ آن حذف شوند؟','Delete room, files, accounts and history?'))){
  if(await api('save',{id:r.id,version:r.version,remove:true}))list()
  }}
  }
@@ -616,11 +715,16 @@ function enterRoom(roomId,result){
  if(!result.video){err.textContent=t('سرور تماس پیکربندی نشده است','Video server is not configured');return}
 
  const config={...result.config},expires=Date.now()+3590000
- sessionStorage.setItem('meet.class.'+roomId,JSON.stringify({jwt:result.video.jwt,access:result.access,displayName:result.displayName,name:result.name,role:result.role,config,lang:en?'en':'fa',expires}))
+ sessionStorage.setItem('meet.class.'+roomId,JSON.stringify({path:result.path,version:result.version,jwt:result.video.jwt,access:result.access,displayName:result.displayName,name:result.name,role:result.role,config,lang:en?'en':'fa',expires}))
  location.assign('/'+roomId)
 }
 async function join(){
  const r=await api('info',{id})
+ if(r.active&&r.path&&performance.getEntriesByType('navigation')[0]?.type==='reload'){
+ let prior
+ try{prior=JSON.parse(sessionStorage.getItem('meet.class.'+r.id))}catch{}
+ if(prior?.jwt&&prior.expires>Date.now()&&prior.path===r.path&&prior.version===r.version)return location.replace('/'+r.id)
+ }
  if(!r.active)return page(()=>app.textContent=t('اتاق غیرفعال است','Room disabled'))
  let guest=r.guest===true
  page(()=>{

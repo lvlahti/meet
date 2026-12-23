@@ -1,4 +1,4 @@
-import {readFileSync,mkdirSync,existsSync,appendFileSync,rmSync,createReadStream,renameSync,lstatSync,readdirSync} from 'node:fs'
+import {copyFileSync,readFileSync,mkdirSync,existsSync,appendFileSync,rmSync,createReadStream,renameSync,lstatSync,readdirSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {randomBytes} from 'node:crypto'
@@ -20,6 +20,69 @@ const polls=new Map()
 const capabilities=['audio','video','desktop','documents','board']
 const layouts=new Map()
 const resources=new Map(),library=new Map()
+let db,vault
+export function initStorage(database,path){
+ db=database;vault=path+'.files'
+ db.exec(`CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY,room TEXT,owner TEXT,bytes INTEGER,data TEXT);
+ CREATE INDEX IF NOT EXISTS assets_owner ON assets(owner);
+ CREATE INDEX IF NOT EXISTS assets_room ON assets(room);
+ CREATE TABLE IF NOT EXISTS workspace(room TEXT PRIMARY KEY,layout TEXT,asset TEXT)`)
+ if(existsSync(vault))for(const k of readdirSync(vault)){
+  if(/^[a-f0-9]{48}$/.test(k)&&!db.prepare('SELECT 1 FROM assets WHERE id=?').get(k))discard(k)
+ }
+}
+function discard(k){rmSync(join(vault,k),{force:true,recursive:true})}
+export function usage(owner){
+ return db.prepare('SELECT coalesce(sum(bytes),0) AS n FROM assets WHERE owner=?').get(owner).n
+}
+function checkSpace(owner,bytes,skip){
+ if(!owner)return
+ const quota=db.prepare('SELECT quota FROM customers WHERE username=?').get(owner)?.quota
+ let reserved=0
+ for(const p of pending.values())if(p.account===owner&&p!==skip)reserved+=p.size
+ if(!quota||usage(owner)+reserved+bytes>quota*1024**3)fail(507)
+}
+function assets(room){
+ return db.prepare('SELECT data FROM assets WHERE room=? ORDER BY rowid DESC').all(room).map(x=>JSON.parse(x.data))
+}
+function saveAsset(p){
+ const {key,room,size,type,ext,name,docs,pages}=p
+ const folder=join(vault,key)
+ mkdirSync(folder,{recursive:true,mode:0o700})
+ let bytes=size
+ if(docs){
+ for(let i=1;i<=pages;i++){
+ const page='page-'+i+'.jpg',src=join(p.dir,page),info=lstatSync(src)
+ if(!info.isFile())fail(422)
+ bytes+=info.size
+ }
+ }
+ checkSpace(p.account,bytes,p)
+ if(p.dir!==folder){
+ if(!docs)copyFileSync(join(p.dir,'file'),join(folder,'file'))
+ else for(let i=1;i<=pages;i++){
+ const page='page-'+i+'.jpg'
+ copyFileSync(join(p.dir,page),join(folder,page))
+ }
+ }
+ const item={key,room,size,type,ext,name,docs,pages,bytes,created:Date.now()}
+ db.prepare('INSERT INTO assets VALUES(?,?,?,?,?)').run(key,room,p.account,bytes,JSON.stringify(item))
+ pending.delete(room)
+ if(p.dir!==folder)rmSync(p.dir,{force:true,recursive:true})
+ return item
+}
+function selectAsset(id,item,token){
+ db.prepare('INSERT INTO workspace(room,asset) VALUES(?,?) ON CONFLICT(room) DO UPDATE SET asset=excluded.asset').run(id,item?.key||null)
+ clear(active,id)
+ if(item)active.set(id,{...item,dir:join(vault,item.key),stored:true,owner:token,page:1,time:0,playing:false,until:Date.now()+90000})
+}
+export function purgeRoom(id){
+ const list=assets(id)
+ db.prepare('DELETE FROM workspace WHERE room=?').run(id)
+ db.prepare('DELETE FROM assets WHERE room=?').run(id)
+ layouts.delete(id);clear(active,id);clear(pending,id)
+ for(const item of list)discard(item.key)
+}
 export function entryLocked(room){
  const x=resources.get(room.id)
  return x?.version===room.version&&x.until>Date.now()&&x.locked
@@ -85,7 +148,7 @@ function survey(cmd,g,token,args){
 }
 function clear(map,id){
  const file=map.get(id)
- if(file){map.delete(id);rmSync(file.dir,{recursive:true,force:true})}
+ if(file){map.delete(id);if(file.stored)return;if(file.processing&&file.account!==undefined)discard(file.key);rmSync(file.dir,{recursive:true,force:true})}
 }
 setInterval(()=>{
  for(const [id,v] of resources){
@@ -99,14 +162,16 @@ setInterval(()=>{
  for(const [k,v] of grants)if(v.until<Date.now())grants.delete(k)
  for(const m of [active,pending])for(const [id,f] of m)if(f.until<Date.now())clear(m,id)
 },15000).unref()
-export async function content(req,res,read,send){
- const token=req.headers['x-meet-access'],g=grants.get(token)
+export async function content(req,res,read,send,management){
+ const token=management?.token||req.headers['x-meet-access'],g=management||grants.get(token)
  if(!g||g.until<Date.now())fail(403)
  const r=read(g.room)
- if(!r||r.active===false||r.version!==g.version)fail(403)
+ if(!r||!management&&r.active===false||r.version!==g.version)fail(403)
  const cmd=req.headers['x-meet-action']
+ if(management&&(!['assets','asset-remove','asset-get','start','chunk','finish'].includes(cmd)||req.headers['x-meet-group']))fail(403)
  const parts=[];let size=0
  for await(const chunk of req){size+=chunk.length;if(size>768*1024)fail(413);parts.push(chunk)}
+ if(read(g.room)?.version!==g.version||management&&!management.valid())fail(403)
  const data=Buffer.concat(parts)
  const args=cmd==='chunk'?{}:JSON.parse(data.toString())
  const base=g.room,scope=req.headers['x-meet-group']||''
@@ -165,6 +230,10 @@ export async function content(req,res,read,send){
  if(scope&&!group?.members.has(g.member))fail(403)
  if(!scope&&[...rooms.values()].some(x=>x.members.has(g.member))&&!['ending-read','ending'].includes(cmd))fail(403)
  const id=scope?group.uid:base
+ if(!scope&&!layouts.has(id)){
+ const saved=db.prepare('SELECT layout FROM workspace WHERE room=?').get(id)?.layout
+ if(saved)layouts.set(id,JSON.parse(saved))
+ }
  const canShare=g.write||!!scope
  let space=resources.get(id)
  if(!space||space.version!==g.version||space.until<Date.now()){
@@ -177,6 +246,10 @@ export async function content(req,res,read,send){
  if(cmd==='ending'){
   if(!g.host)fail(403)
   const ending=args.cancel?null:{message:textField(args.message),url:args.url?safeLink(args.url):''}
+  if(ending&&active.get(base)?.stored){
+   const file=active.get(base)
+   file.playing=false;file.time=0;file.free=false
+  }
   for(const peer of grants.values())if(peer.room===base&&peer.version===g.version)peer.ending=ending
   return send(ending)
  }
@@ -217,7 +290,7 @@ export async function content(req,res,read,send){
     q.answer=textField(args.text)
    }else fail(400)
   }
-  return send({title:space.title,slug:r.slug||id,locked:space.locked,note:space.note,links:space.links,questions:space.questions,
+  return send({title:space.title,slug:(r.owner?r.owner+'/':'')+(r.slug||base),locked:space.locked,note:space.note,links:space.links,questions:space.questions,
    team:g.write?space.team:[],files:files().map(x=>({key:x.key,name:x.name,size:x.size,mine:x.owner===token}))})
  }
  if(cmd==='web-panel'){
@@ -258,6 +331,7 @@ export async function content(req,res,read,send){
    !boxes.every(b=>b===null||Array.isArray(b)&&b.length===4&&b.every(v=>Number.isFinite(v)&&v>=-0.001&&v<=100.001)&&b[2]>0&&b[3]>0&&b[0]+b[2]<=100.01&&b[1]+b[3]<=100.01)||
    !Array.isArray(order)||order.length!==9||!order.every(n=>Number.isInteger(n)&&n>=0&&n<=160))fail(400)
   const layout={mode,boxes,order,rev:(layouts.get(id)?.rev||0)+1,version:g.version,until:g.until}
+  if(!scope)db.prepare('INSERT INTO workspace(room,layout) VALUES(?,?) ON CONFLICT(room) DO UPDATE SET layout=excluded.layout').run(id,JSON.stringify({mode,boxes,order,rev:layout.rev}))
   layouts.set(id,layout)
   return send({rev:layout.rev})
  }
@@ -311,13 +385,18 @@ export async function content(req,res,read,send){
   const members={},layout=layouts.get(id)
   for(const x of peers)members[x.member]={originalHost:x.originalHost,role:x.host?'host':x.write?'presenter':'participant',rights:scope?{...x.rights,desktop:true,board:true,documents:true,audio:true,video:true}:x.rights,endpoint:x.endpoint,
    reaction:x.reaction||'',requestName:g.host&&x.screenUntil>Date.now()?x.name:undefined,screenRequested:(x===g||g.host)&&x.screenUntil>Date.now()}
-  return send({panels:space.panels||[],self:g.member,members,title:space.title,locked:[...policy.locked],layout:layout?.version===g.version&&layout?.until>Date.now()?layout:null,boardRequest:g.host?Math.max(0,...peers.map(x=>x.boardRequest||0)):0})
+  return send({panels:space.panels||[],self:g.member,members,title:space.title,locked:[...policy.locked],layout:layout&&(!scope||layout.version===g.version&&layout.until>Date.now())?layout:null,boardRequest:g.host?Math.max(0,...peers.map(x=>x.boardRequest||0)):0})
  }
  if(cmd.startsWith('poll-'))return send(survey(cmd,scope?{...g,room:id,write:true}:g,token,args))
+ if(!scope&&cmd==='status'&&active.get(id)?.until<Date.now())clear(active,id)
+ if(!scope&&cmd==='status'&&!active.has(id)){
+ const saved=db.prepare('SELECT data FROM assets a JOIN workspace w ON a.id=w.asset WHERE w.room=? AND a.room=w.room').get(id)
+ if(saved)selectAsset(id,JSON.parse(saved.data),null)
+ }
  const f=active.get(id),p=pending.get(id),mine=f?.owner===token
  if(cmd==='status'){
  if(!f||f.until<Date.now())return send(null)
- if(mine)f.until=Date.now()+90000
+ if(mine||f.stored)f.until=Date.now()+90000
  return send({key:f.key,mine,docs:f.docs,free:!!f.free,view:f.view??1,scroll:f.scroll||0,pan:f.pan||0,marks:f.marks?.[f.page]||[],name:f.name,type:f.type,page:f.page,pages:f.pages,playing:f.playing,
  rate:f.rate||1,time:(f.time||0)+(f.playing?(Date.now()-f.at)*(f.rate||1)/1000:0)})
  }
@@ -337,15 +416,34 @@ export async function content(req,res,read,send){
  stream.on('error',()=>res.destroy());res.on('close',()=>stream.destroy());return stream.pipe(res)
  }
  if(!scope&&!g.rights.documents)fail(403)
+ if(!scope&&cmd==='assets')return send(assets(id))
+ if(!scope&&['asset-open','asset-remove','asset-get'].includes(cmd)){
+ const item=assets(id).find(x=>x.key===args.key)
+ if(!item)fail(404)
+ if(cmd==='asset-open'){selectAsset(id,item,token);return send({})}
+ if(!management)fail(403)
+ if(cmd==='asset-remove'){
+ if(f?.key===item.key)clear(active,id)
+ db.prepare('UPDATE workspace SET asset=NULL WHERE room=? AND asset=?').run(id,item.key)
+ db.prepare('DELETE FROM assets WHERE id=?').run(item.key)
+ discard(item.key);return send({})
+ }
+ res.setHeader('Content-Type','application/octet-stream')
+ res.setHeader('Content-Disposition','attachment')
+ const stream=createReadStream(join(vault,item.key,'file'))
+ stream.on('error',()=>res.destroy());res.on('close',()=>stream.destroy());return stream.pipe(res)
+ }
  if(cmd==='start'){
  const ext=String(args.name).split('.').pop().toLowerCase()
  if(!Object.hasOwn(types,ext)&&!docs.includes(ext))fail(415)
  if(!Number.isInteger(args.size)||args.size<1||args.size>100*1024*1024)fail(413)
- if(p&&p.owner!==token&&!g.host)fail(409)
+ if(p&&p.owner!==token&&(!g.host||management||p.management)&&p.until>Date.now())fail(409)
  clear(pending,id)
- const k=key(),dir=join(root,k)
+ const persist=!scope&&(!!management||!args.download)
+ if(persist)checkSpace(r.owner||'',args.size)
+ const k=key(),dir=join(persist&&!docs.includes(ext)?vault:root,k)
  mkdirSync(dir,{recursive:true,mode:0o700})
- pending.set(id,{owner:token,room:id,version:g.version,download:args.download===true,dir,key:k,ext,name:String(args.name).slice(0,128),size:args.size,n:0,docs:docs.includes(ext),
+ pending.set(id,{account:persist?r.owner||'':undefined,management:!!management,owner:token,room:id,version:g.version,download:!management&&args.download===true,dir,key:k,ext,name:String(args.name).slice(0,128),size:args.size,n:0,docs:docs.includes(ext),
  type:types[ext]||'image/jpeg',page:1,pages:1,time:0,playing:false,until:Date.now()+180000})
  return send({key:k})
  }
@@ -361,16 +459,28 @@ export async function content(req,res,read,send){
   pending.delete(id);p.until=g.until;library.set(p.key,p);return send({ready:true})
  }
  if(p.docs){
- if(!p.processing){renameSync(join(p.dir,'file'),join(p.dir,'source.'+p.ext));p.processing=true}
+ if(!p.processing){
+ if(p.account!==undefined){
+ const folder=join(vault,p.key)
+ mkdirSync(folder,{recursive:true,mode:0o700})
+ copyFileSync(join(p.dir,'file'),join(folder,'file'))
+ }
+ renameSync(join(p.dir,'file'),join(p.dir,'source.'+p.ext));p.processing=true}
  if(existsSync(join(p.dir,'error'))){clear(pending,id);fail(422)}
  if(!existsSync(join(p.dir,'done')))return send({wait:true})
  p.pages=Number(readFileSync(join(p.dir,'done'),'utf8'))
- if(!Number.isInteger(p.pages)||p.pages<1)fail(422)
+ if(!Number.isInteger(p.pages)||p.pages<1||p.pages>200){clear(pending,id);fail(422)}
+ }
+ if(p.account!==undefined){
+ let item
+ try{item=saveAsset(p)}catch(e){clear(pending,id);throw e}
+ if(!p.management)selectAsset(id,item,token)
+ return send({ready:true})
  }
  clear(active,id);pending.delete(id);p.until=Date.now()+90000;active.set(id,p);return send({ready:true})
  }
  if(!f||f.key!==args.key||!mine&&!g.host)fail(403)
- if(cmd==='stop'){clear(active,id);return send({})}
+ if(cmd==='stop'){if(f.stored)selectAsset(id,null);else clear(active,id);return send({})}
  if(cmd==='control'){
   if(args.onPage!==undefined&&args.onPage!==f.page)fail(409)
   if(typeof args.free==='boolean')f.free=args.free

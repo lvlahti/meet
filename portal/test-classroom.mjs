@@ -41,3 +41,15 @@ for (const group of MeetSettings.groups) {
  }
 }
 console.log(seen.size,'unique preferences mapped')
+
+const portalSource=readFileSync('portal.html','utf8')
+const joinSource=portalSource.slice(portalSource.indexOf('async function join(){'),portalSource.indexOf(' let guest=r.guest'))
+const demoPath='/class/academy/test'
+let redirect=''
+const cached={path:demoPath,version:'current',jwt:'test',expires:Date.now()+60000}
+const runReload=()=>vm.runInNewContext(joinSource+'} join()',{api:async()=>({id,active:true,path:demoPath,version:'current'}),id:'academy/test',performance:{getEntriesByType:()=>[{type:'reload'}]},location:{replace:x=>redirect=x},sessionStorage:{getItem:()=>JSON.stringify(cached)}})
+await runReload()
+assert.equal(redirect,'/'+id)
+redirect='';cached.version='expired';await runReload()
+assert.equal(redirect,'')
+console.log('Public URL reload checks passed')

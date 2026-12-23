@@ -221,7 +221,7 @@ function workspace(page,store,conf){
  }
  document.addEventListener('keydown',escapeZoom,true)
  function publishLayout(){
- if(!editable()||!ticket.access||disposed)return
+ if(!editable()||!ticket.access||disposed||!layoutReceived)return
  layoutPending={mode:picker.selectedIndex,boxes:names.map((_,k)=>k===5?null:boxes[k]?.slice()||null),order:panels.map(p=>Number(p.style.zIndex)||2)}
  clearTimeout(layoutTimer);layoutTimer=setTimeout(sendLayout,120)
  }
@@ -270,6 +270,7 @@ function workspace(page,store,conf){
  if(k===8)requestedPoll=false
  if((k===3||k===8)&&store.getState()['features/chat']?.isOpen)store.dispatch({type:'CLOSE_CHAT'})
  if(k===1&&media?.pause&&!media.paused)media.pause()
+ if(k===1&&currentFile&&host)rpc('stop',{key:currentFile.key}).then(poll).catch(report)
  if(boxes[k])slots()[k]=boxes[k].slice()
  if(zoom===k)maximize(-1);boxes[k]=null;place(k);save();publishLayout()
  if(editable()&&panels.every(p=>p.hidden))menu.hidden=false
@@ -677,7 +678,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  async function rpc(action,args={},headers={}){
  const res=await fetch('/info',{method:'POST',headers:{'Content-Type':args instanceof Blob?'application/octet-stream':'application/json',...(scope?{'X-Meet-Group':scope}:{}),'X-Meet-Action':action,'X-Meet-Access':ticket.access,...headers},
  body:args instanceof Blob?args:JSON.stringify(args)})
- if(!res.ok)throw Object.assign(Error(res.status===403?t('دسترسی ارائه پایان یافته یا مجاز نیست','Presentation access expired or denied'):res.status===422?t('تبدیل سند ممکن نشد. فایل بدون رمز تا ۲۰۰ صفحه انتخاب کنید.','Choose an unprotected file up to 200 pages'):t('نمایش محتوا ممکن نشد','Content unavailable')),{status:res.status})
+ if(!res.ok)throw Object.assign(Error(res.status===507?t('فضای ذخیره‌سازی حساب کافی نیست.','Storage quota exceeded'):res.status===403?t('دسترسی ارائه پایان یافته یا مجاز نیست','Presentation access expired or denied'):res.status===422?t('تبدیل سند ممکن نشد. فایل بدون رمز تا ۲۰۰ صفحه انتخاب کنید.','Choose an unprotected file up to 200 pages'):t('نمایش محتوا ممکن نشد','Content unavailable')),{status:res.status})
  return action==='view'||action==='download'?res.blob():res.json()
  }
  function release(){
@@ -878,9 +879,31 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  }
  }
  file.accept='.pdf,.doc,.docx,.ppt,.pptx,.pps,.ppsx,.xls,.xlsx,.odt,.odp,.ods,.txt,.csv,.rtf,.jpg,.jpeg,.png,.webp,.gif,.mp4,.webm,.m4v,.mov,.mp3,.m4a,.wav,.ogg'
- function pickFile(){
+ async function pickFile(){
  if(!mine('documents')||busy)return
- file.value='';file.click()
+ const browse=()=>{file.value='';file.click()}
+ if(scope)return browse()
+ showDialog(t('اسناد اتاق','Room library'))
+ const version=viewVersion
+ body.append(action(t('بارگذاری از دستگاه','Upload from device'),()=>{modal.close();browse()}))
+ body.append(node('small','',t('فایل‌ها در اتاق می‌مانند. توقف نمایش، فایل را حذف نمی‌کند.','Files stay in this room when sharing stops.')))
+ try{
+ const saved=await rpc('assets')
+ if(!modal.open||version!==viewVersion)return
+ for(const item of saved){
+ const row=button('',async()=>{
+ row.disabled=true
+ try{
+ await rpc('asset-open',{key:item.key})
+ modal.close();if(!boxes[1])openPanel(1)
+ await poll()
+ }catch(e){notice(e.message)}finally{row.disabled=false}
+ })
+ row.className='meet-saved-file'
+ row.append(node('bdi','',item.name),node('small','',t('نمایش','Present')))
+ body.append(row)
+ }
+ }catch(e){if(version===viewVersion)body.append(node('p','',e.message))}
  }
  const choose=button(t('انتخاب فایل','Choose file'),pickFile)
  stage.insertBefore(choose,docBar)
@@ -1037,7 +1060,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  }
  disposed=true;clearTimeout(shareTimeout);clearInterval(timer);release()
  screen.meetTrack?.detach?.(screen);screen.srcObject=null;page.classList.remove('meet-special','meet-board')
- if(!changingRoom&&currentFile?.mine)rpc('stop',{key:currentFile.key}).catch(()=>{})
+ if(scope&&!changingRoom&&currentFile?.mine)rpc('stop',{key:currentFile.key}).catch(()=>{})
  }
 const groupForm=node('form','meet-group-form'),groupInput=node('input'),groupList=node('div','meet-group-list')
  const groupNotice=node('small'),groupAuto=button(t('تقسیم خودکار','Auto assign'),()=>assignGroups())
@@ -2056,6 +2079,9 @@ const face='<circle cx="12" cy="12" r="10"/>'
  if(!valid()||!mayEnd())return
  now.disabled=true
  try{
+ clearTimeout(layoutTimer)
+ while(posting)await new Promise(done=>setTimeout(done,40))
+ if(layoutPending)await sendLayout()
  const payload=await rpc('ending',values())
  endingSent=true
  await conf.end()
@@ -2127,7 +2153,7 @@ const face='<circle cx="12" cy="12" r="10"/>'
  if(key==='access'){
  add(button(data.locked?t('باز کردن ورود به اتاق','Unlock entry'):t('بستن ورود به اتاق','Lock entry'),()=>load({op:'entry',locked:!data.locked})),button(t('دسترسی شرکت‌کنندگان','Participant permissions'),()=>{modal.close();openPanel(0);accessMenu({preventDefault(){},clientX:0,clientY:0},null,classButton)}))
  }else if(key==='info'){
- const url=location.origin+'/class/'+encodeURIComponent(data.slug)
+ const url=location.origin+'/class/'+data.slug.split('/').map(encodeURIComponent).join('/')
  add(node('strong','',data.title),linkTo(url,url),button(t('کپی پیوند','Copy link'),async()=>{try{await navigator.clipboard.writeText(url);error.textContent=t('کپی شد','Copied')}catch{error.textContent=url}}))
  if(host)add(button(t('تغییر عنوان این جلسه','Rename this session'),()=>{const text=prompt(labels.info,data.title);if(text?.trim())load({op:'title',text})}),linkTo('/admin',t('ویرایش تنظیمات اتاق','Edit room settings')))
  }else if(key==='files'){
@@ -2713,6 +2739,12 @@ function sync(){
  }
  const page=document.getElementById('videoconference_page')
  const pre=document.querySelector('.premeeting-screen:has([data-testid="prejoin.screen"])')
+ if((pre||conf)&&ticket.path&&location.pathname==='/'+id&&/^\/class\/(?:[a-z0-9._-]+\/)?[a-z0-9._-]+$/.test(ticket.path)){
+ if(!document.querySelector('base')){
+ const base=document.createElement('base');base.href=location.origin+'/';document.head.prepend(base)
+ }
+ history.replaceState(history.state,'',ticket.path)
+ }
  seedDisplayName(store,state,pre)
  if(pre){
  pre.dir=en?'ltr':'rtl'
