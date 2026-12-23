@@ -1,4 +1,4 @@
-<!doctype html><html lang=fa dir=rtl><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Meet</title>
+<!doctype html><html lang=fa dir=rtl><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>دیدار ابری</title>
 <script src="/meet-brand.js"></script><link rel="apple-touch-icon" href="/meet-icon.png"><link rel="manifest" href="/manifest.json">
 <style>
 @font-face{font-family:Vazirmatn;src:url(/IRANYekanXVF.woff2) format("woff2"),url(/Vazirmatn.woff2) format("woff2");font-weight:100 900;font-display:swap}
@@ -119,8 +119,30 @@ aside button.selected{color:var(--accent);background:var(--bg)}
 .stats tr:nth-child(odd){background:var(--bg)}
 .stats td{font-variant-numeric:tabular-nums}
 @media(max-width:640px){.stats th,.stats td,.stats caption{padding:14px}.stats th{width:48%}}
+header strong{font-family:Vazirmatn,sans-serif;font-size:20px}
+main:has(.welcome){max-width:1110px;margin-block:0}
+.welcome{min-height:calc(100svh - 82px);display:grid;grid-template-columns:1.36fr 1fr;align-items:center;gap:9%;padding-block:55px}
+.intro{position:relative;isolation:isolate}
+.intro:before{content:"";position:absolute;inset:-15% -6%;background:radial-gradient(ellipse 50% 50% at center,color-mix(in srgb,var(--accent) 10%,transparent),transparent 100%);z-index:-1}
+.intro .meet-cloud{width:172px;height:112px;margin-inline-start:-6px}
+.welcome h1{font-size:clamp(44px,5vw,68px);font-weight:800;line-height:1.4;margin:15px 0}
+.welcome h2{font-size:22px;margin:0 0 16px}
+.intro p{max-width:50ch;font-size:17px;line-height:2.1;margin:0}
+#signIn{padding:32px;width:100%;border-radius:22px;background:color-mix(in srgb,var(--card) 80%,var(--bg))}
+#signIn input,#signIn button{margin-top:6px;min-height:48px;width:100%}
+#signIn label,#signIn p{font-size:14px}
+#signIn p{text-align:center;margin:20px auto 0}
+.clientRow{display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:12px}
+.clientRow span{color:var(--hint)}
+#client{margin:0 0 22px;max-width:none}
+.pref .choices+select[hidden]{display:none!important}
+.pref .choices{display:flex;gap:3px;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:3px}
+.pref .choices button{min-height:32px;flex:1;font-size:13px;padding:4px;border:none;color:var(--hint)}
+.pref .choices button[aria-pressed=true]{background:var(--accent);color:var(--on)}
+.pref:has(.choices){grid-template-columns:minmax(0,1fr) minmax(170px,36%)}
+@media(max-width:760px){.welcome{display:block;padding:26px 0}.intro{text-align:center}.intro .meet-cloud{margin:auto;width:114px;height:72px}.intro h1{font-size:38px;margin:6px 0}.intro h2{font-size:18px}.intro p{font-size:14px;margin:auto}.welcome #signIn{margin:24px auto;max-width:410px;padding:20px}.clientRow{grid-template-columns:1fr 1fr}.pref:has(.choices){grid-template-columns:1fr}.intro:before{inset:0}}
 </style>
-<header><div><span class=push><strong dir=ltr><span class="meet-cloud" aria-hidden="true"></span>Meet</strong></span><button id=theme></button><button id=lang></button><button hidden id=logout></button></div></header>
+<header><div><span class=push><strong dir=ltr><span class="meet-cloud" aria-hidden="true"></span><span id=brandName dir=auto>دیدار ابری</span></strong></span><button id=theme></button><button id=lang></button><button hidden id=logout></button></div></header>
 <div role=alert id=err></div><main id=app></main>
 <script src="/settings.js"></script><script>
 const $=id=>document.getElementById(id),app=$('app'),err=$('err'),id=location.pathname.split('/')[2],isClass=location.pathname.startsWith('/class/')
@@ -140,7 +162,7 @@ function icon(k){return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none"
 function dashboard(){
  const num=n=>n.toLocaleString(en?'en-US':'fa-IR')
  const copy=t('کپی لینک','Copy link'),more=t('گزینه‌های کلاس','Class options')
- shell(1,labels()[1]);$('content').innerHTML='<div class="row heading"><h1>'+t('کلاس‌های من','My classes')+'</h1><button class=primary onclick="editor()">'+icon('plus')+t('ساخت کلاس','New class')+'</button></div>'+
+ shell(1,labels()[1]);$('content').innerHTML='<div class="row heading"><h1>'+t('کلاس‌های من','My classes')+(profile.roomLimit?' <small>'+num(rooms.length)+' / '+num(profile.roomLimit)+'</small>':'')+'</h1><button '+(rooms.length>=profile.roomLimit?'disabled':'')+' class=primary onclick="editor()">'+icon('plus')+t('ساخت کلاس','New class')+'</button></div>'+
  (!rooms.length?'<p class=empty>'+t('هنوز کلاسی نساخته‌اید','No classes yet')+'</p>':
  '<div class="grid cols"><span>'+t('نام کلاس','Class')+'</span><span>'+t('حساب‌ها','Accounts')+'</span><span>'+t('دسترسی','Access')+'</span></div>'+
  rooms.map((r,i)=>`<article class="grid"><b><bdi>${esc(r.name)}</bdi></b>
@@ -174,6 +196,7 @@ async function copyLink(btn,i){
  setTimeout(()=>{btn.innerHTML=previous;btn.classList.remove('copied')},2000)
 }
 function prefs(){
+ $('brandName').textContent=document.title=t('دیدار ابری','Didar Abri')
  document.documentElement.lang=en?'en':'fa';document.documentElement.dir=en?'ltr':'rtl'
  window.meetBrand?.(localStorage.theme==='light')
  document.documentElement.classList.toggle('light',localStorage.theme==='light')
@@ -186,11 +209,14 @@ $('lang').onclick=()=>{if(live&&!confirm(t('برای تغییر زبان از ت
  const old=[...app.querySelectorAll('input,select')].map(x=>[x.value,x.checked])
  en=!en;localStorage.locale=en?'en':'fa';prefs();err.textContent=''
  if(live)return location.reload()
- if(view){const open=app.querySelector("details")?.open;view();if(open)app.querySelector("details").open=true;app.querySelectorAll('input,select').forEach((x,i)=>{if(old[i])[x.value,x.checked]=old[i]});$("filter")?.oninput();$("slug")?.oninput()}}
+ if(view){const open=app.querySelector("details")?.open;view();if(open)app.querySelector("details").open=true;app.querySelectorAll('input,select').forEach((x,i)=>{if(old[i])[x.value,x.checked]=old[i]});$("filter")?.oninput();$("slug")?.oninput();syncChoices()}}
 prefs()
 async function api(path,data={}){
  const res=await fetch('/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
  if(res.status===401){login();return}
+ if(res.status===413)throw Error(t('تعداد کلاس‌ها یا ظرفیت آن‌ها از سقف حساب بیشتر است.','Class count or capacity exceeds the account limit.'))
+ if(data.customers&&res.status===400)throw Error(t('نام کاربری باید ۳ تا ۴۸ نویسهٔ انگلیسی باشد. نام admin رزرو شده است.','Use 3–48 characters. The name admin is reserved.'))
+ if(data.customers&&res.status===409)throw Error(t('نام کاربری تکراری است یا حساب تغییر کرده است.','Username taken or account changed.'))
  if(res.status===422)throw Error(t('پیوند قبلاً استفاده شده','Link already taken'))
  if(res.status===412)throw Error(t('رمز مشترک کلاس درست نیست','Incorrect room password'))
  if(res.status===423)throw Error(t('کلاس غیرفعال است','Class disabled'))
@@ -201,12 +227,53 @@ async function api(path,data={}){
 window.onunhandledrejection=e=>err.textContent=e.reason.message
 function page(fn){view=fn;err.textContent='';fn()}
 const pass=(key,required='')=>'<input type=password autocomplete=new-password id="'+key+'" '+required+'>'
-function login(){document.body.classList.remove('admin');$('logout').hidden=true;page(()=>{
- app.innerHTML='<form class=login><h1>'+t('ورود مدیر','Admin sign in')+'</h1><label>'+t('رمز مدیر','Admin password')+pass('pwd','required')+'</label><button type=submit>'+t('ورود','Sign in')+'</button></form>'
- app.firstChild.onsubmit=async e=>{e.preventDefault();await api('login',{password:$('pwd').value});list()}
-})}
+let profile={admin:true}
+function login(){
+ document.body.classList.remove('admin');$('logout').hidden=true
+ rooms=[];profile={}
+ page(()=>{
+ app.innerHTML=`<div class=welcome>
+ <section class=intro>
+ <div class=meet-cloud aria-hidden=true></div>
+ <h1>${t('دیدار ابری','Didar Abri')}</h1>
+ <h2>${t('یک لینک، یک کلاس، هر جا که هستید','One link to your classroom, wherever you are')}</h2>
+ <p>${t('برای کلاس‌تان یک نشانی ثابت بسازید و آن را برای شاگردها بفرستید. روی تخته بنویسید، اسلایدها را ورق بزنید و برای تمرین، کلاس را به گروه‌های کوچک تقسیم کنید. ورود با مرورگر است و نصب برنامه لازم نیست.','Give your class a permanent link. Share slides, write on the whiteboard and split into small groups for practice. Everyone can join in their browser.')}</p>
+ </section>
+ <form id=signIn><h2>${t('ورود به پنل','Sign in')}</h2>
+ <label>${t('نام کاربری','Username')}<input id=account autocomplete=username dir=ltr placeholder="admin"></label>
+ <label>${t('رمز عبور','Password')}<input type=password id=pwd required autocomplete=current-password dir=ltr></label>
+ <button type=submit>${t('ورود','Sign in')}</button>
+ <p>${t('برای شرکت در کلاس، لینک میزبان را باز کنید.','Joining a class? Open the link from your host.')}</p></form></div>`
+ $('signIn').onsubmit=async e=>{e.preventDefault();await api('login',{username:$('account').value,password:$('pwd').value});list()}
+ })
+}
+async function customers(){
+ const rows=await api('list',{customers:true})
+ if(!rows)return
+ page(()=>{
+ shell(4,labels()[4])
+ $('content').innerHTML='<div class="row heading"><h1>'+labels()[4]+'</h1><button id=newCustomer class=primary>'+icon('plus')+t('افزودن مشتری','Add customer')+'</button></div><div id=customerForm></div>'+
+ (rows.length?rows.map((x,i)=>`<article class=clientRow><bdi>${esc(x.username)}</bdi><span>${formatNum(x.used)} ${t('از','of')} ${formatNum(x.roomLimit)} ${t('کلاس','classes')}</span><span>${formatNum(x.seatLimit)} ${t('نفر در هر کلاس','seats per class')}</span><button data-client="${i}">${t('ویرایش','Edit')}</button></article>`).join(''):'<p class=empty>'+t('هنوز حساب مشتری نساخته‌اید.','No customer accounts yet.')+'</p>')
+ function edit(x){
+ $('customerForm').innerHTML=`<form id=client><div class=properties>
+ <label>${t('نام کاربری','Username')}<input id=clientName dir=ltr required pattern="[A-Za-z0-9][A-Za-z0-9._\\-]{2,47}" value="${esc(x?.username)}" ${x?'readonly':''} placeholder="example"></label>
+ <label>${t('رمز عبور','Password')}${pass('clientPass','minlength=12 '+(x?'':'required'))}<small>${x?t('خالی بماند تا رمز حفظ شود','Leave blank to keep'):t('حداقل ۱۲ نویسه','At least 12 characters')}</small></label>
+ <label>${t('حداکثر کلاس‌ها','Class limit')}<input required id=roomLimit type=number min=1 max=10000 value="${x?.roomLimit??3}"></label>
+ <label>${t('ظرفیت هر کلاس با میزبان','Seats including host')}<input required id=seatLimit type=number min=1 max=10000 value="${x?.seatLimit??20}"></label>
+ </div><div class=row><button type=submit>${t('ذخیره','Save')}</button><button id=cancelCustomer type=button>${t('انصراف','Cancel')}</button></div></form>`
+ $('cancelCustomer').onclick=()=>{$('customerForm').replaceChildren()}
+ $('client').onsubmit=async e=>{
+ e.preventDefault();err.textContent=''
+ if(await api('save',{customers:true,edit:!!x,username:$('clientName').value,password:$('clientPass').value,roomLimit:$('roomLimit').valueAsNumber,seatLimit:$('seatLimit').valueAsNumber}))customers()
+ }
+ }
+ $('newCustomer').onclick=()=>edit()
+ for(const btn of app.querySelectorAll('[data-client]'))btn.onclick=()=>edit(rows[btn.dataset.client])
+ })
+}
 $('logout').onclick=async()=>{await api('logout');login()}
 async function list(){
+ const who=await api('list',{profile:true});if(!who)return;profile=who
  const data=await api('list');if(!data)return;rooms=data;policy=await api('list',{preferences:true});if(!policy)return;$('logout').hidden=false
  page(dashboard);inspectServices()
 }
@@ -252,10 +319,10 @@ Object.assign(paths,{
 })
 const formatNum=n=>n.toLocaleString(en?'en-US':'fa-IR')
 const dateLabel=d=>d?new Date(d).toLocaleString(en?'en-GB':'fa-IR',{dateStyle:'medium',timeStyle:'short'}):'—'
-const labels=()=>[t('وضعیت','Overview'),t('فهرست کلاس‌ها','Classes'),t('کاربران','Users'),t('پیش‌فرض کلاس‌ها','Class defaults')]
+const labels=()=>[t('وضعیت','Overview'),t('فهرست کلاس‌ها','Classes'),t('کاربران','Users'),t('پیش‌فرض کلاس‌ها','Class defaults'),t('مشتریان','Customers')]
 function shell(active,title){
  document.body.classList.add('admin')
- app.innerHTML='<aside>'+['overview','rooms','people','tune'].map((p,i)=>'<button type=button class="'+(i===active?'selected':'')+'" onclick="navigate('+i+')">'+icon(p)+labels()[i]+'</button>').join('')+'</aside><section id=workspace><div class=crumb>'+t('مدیریت','Admin')+' &nbsp; / &nbsp; '+title+'</div><div id=content></div></section>'
+ app.innerHTML='<aside>'+['overview','rooms','people','tune',...(profile.admin?['people']:[])].map((p,i)=>'<button type=button class="'+(i===active?'selected':'')+'" onclick="navigate('+i+')">'+icon(p)+labels()[i]+'</button>').join('')+'</aside><section id=workspace><div class=crumb>'+t('مدیریت','Admin')+' &nbsp; / &nbsp; '+title+'</div><div id=content></div></section>'
 }
 
 async function overview(){
@@ -272,13 +339,14 @@ async function overview(){
  [t('کلاس‌های دارای ورود مهمان','Guest-enabled classes'),formatNum(d.guests)],
  [t('حساب‌های کلاس‌ها','Class accounts'),formatNum(d.accounts)],
  [t('مجوزهای ورود صادرشده','Join tickets issued'),formatNum(d.visits)],
- [t('حجم پایگاه داده','Database size'),bytes(d.size)],
+ ...(!profile.admin?[]:[[t('حجم پایگاه داده','Database size'),bytes(d.size)],
  [t('فضای دیسک محل ذخیره','Storage volume capacity'),bytes(d.capacity)],
- [t('فضای باقی‌مانده','Available space'),bytes(d.free)]]
+ [t('فضای باقی‌مانده','Available space'),bytes(d.free)]])]
  $('stats').innerHTML='<table><caption>'+t('آمار و وضعیت سرویس‌های شما','Service statistics and status')+'</caption><tbody>'+rows.map(([k,v])=>'<tr><th scope=row>'+k+'</th><td>'+v+'</td></tr>').join('')+'</tbody></table>'
 }
 function navigate(i){
  if($('editForm')?.dataset.dirty&&!confirm(t('تغییرات ذخیره نشده کنار گذاشته شود؟','Discard unsaved changes?')))return
+ if(i===4&&profile.admin)return customers()
  if(i===1)return list()
  if(i===3)return preferences()
  page(()=>{
@@ -345,7 +413,10 @@ function settingsMarkup(config,global=false){
  const service=serviceKey(key)
  return '<label class=pref data-key="'+key+'" data-search="'+esc([fa,english,key,g.fa,g.en,...MeetSettings.sections[g.section]].join(' ').toLowerCase())+'"><span>'+t(fa,english)+(service?'<small data-service="'+key+'">'+serviceText(key)+'</small>':'')+'</span>'+control+'</label>'
  }
- return sectionOrder.map(n=>'<div class=sheet hidden data-section="'+n+'">'+MeetSettings.groups.filter(g=>g.section===n).map((g,i)=>'<details class=group '+(!i&&n!==1?'open':'')+'><summary>'+t(g.fa,g.en)+'</summary>'+g.items.map(item=>field(item,g)).join('')+'</details>').join('')+'</div>').join('')
+ return sectionOrder.map(n=>'<div class=sheet hidden data-section="'+n+'">'+MeetSettings.groups.filter(g=>g.section===n).map((g,i)=>'<details class=group '+(!i||g.items.some(x=>x.key.startsWith('rights.'))?'open':'')+'><summary>'+t(g.fa,g.en)+'</summary>'+g.items.map(item=>field(item,g)).join('')+'</details>').join('')+'</div>').join('')
+}
+function syncChoices(){
+ for(const b of app.querySelectorAll('[data-choice]'))b.setAttribute('aria-pressed',String(b.closest('.pref').lastElementChild.value===b.dataset.choice))
 }
 function addSettings(global=false){
  const form=$('editForm')
@@ -355,11 +426,25 @@ function addSettings(global=false){
   first.prepend($('accessFields'))
   form.querySelector('.sheet[data-section="1"]').prepend($('accounts'))
  }
+ for(const label of form.querySelectorAll('.pref[data-key^="rights."]')){
+ const select=label.lastElementChild,group=document.createElement('span')
+ group.className='choices';select.hidden=true
+ const base=policy.config[label.dataset.key]===true
+ for(const [value,word] of [['false',t('خیر','No')],['true',t('بله','Yes')],['',t('پیش‌فرض','Default')+(!global&&base?t(' (بله)',' (yes)'):t(' (خیر)',' (no)'))]]){
+ const btn=document.createElement('button')
+ btn.type='button';btn.textContent=word;btn.dataset.choice=value
+ btn.onclick=e=>{e.preventDefault();select.value=value;form.dataset.dirty=1;syncChoices()}
+ group.append(btn)
+ }
+ select.before(group)
+ }
+ syncChoices()
  const bar=form.querySelector('.bar')
  bar.insertAdjacentHTML('afterend','<div class=tools><input type=search id=filter placeholder="'+t('جست‌وجو در تنظیمات…','Search settings…')+'"><button type=button id=resetPrefs>'+t('بازنشانی تنظیمات','Reset settings')+'</button></div><p id=none hidden>'+t('گزینه‌ای پیدا نشد','No matching options')+'</p>')
  $('resetPrefs').onclick=()=>{
  if(!confirm(t('انتخاب‌های تنظیمات جلسه بازنشانی شوند؟ حساب‌ها، رمز و اجازهٔ مهمان تغییر نمی‌کنند.','Reset meeting options? Accounts, password and guest access stay unchanged.')))return
  for(const l of form.querySelectorAll('.pref'))l.lastElementChild.value=global?(MeetSettings.initial[l.dataset.key]??''):''
+ syncChoices()
  form.dataset.dirty=1
  }
  $('filter').oninput=filterSettings
@@ -459,12 +544,15 @@ function editor(r={active:true,users:[],guest:policy.guest,config:{}},start=0){
  <div class=split><div class=box><div class=bar><b>${name}</b>${r.id?'<button type=button id=copyRoom>'+icon('link')+' '+t('کپی لینک','Copy link')+'</button>':''}</div>
  <div class=sheet><div class=properties>
  <label>${t('عنوان کلاس','Class title')}<input required maxlength=100 id=title value="${esc(r.name)}"></label>
+ <label>${t('ظرفیت با احتساب میزبان','Capacity including host')}<input id=capacity type=number min=1 max="${profile.seatLimit||10000}" ${profile.seatLimit?'required':''} value="${r.capacity||profile.seatLimit||''}" placeholder="${t('بدون محدودیت','Unlimited')}"><small>${profile.seatLimit?t('سقف حساب ','Account limit ')+formatNum(profile.seatLimit):''}</small></label>
  <label>${t('وضعیت کلاس','Status')}<select id=statusField><option value=on>${t('فعال','Active')}</option><option value=off ${r.active===false?'selected':''}>${t('غیرفعال','Inactive')}</option></select></label>
  <label>${t('پیوند دلخواه','Custom link')}<input dir=ltr id=slug maxlength=40 value="${esc(r.slug)}" placeholder="design-01"><small dir=ltr id=sampleLink></small></label>
  </div><p>${t('رمز و ورود مهمان در «ورود و امنیت» تنظیم می‌شوند. گزینه‌های پیش‌فرض از تنظیمات کل کلاس‌ها پیروی می‌کنند.','Set passwords and guest access in Access. Default values inherit your class defaults.')}</p></div>
  <div id=accessFields><div class=properties>
  <label>${t('رمز کلاس','Room password')}${pass('rp')}${r.password?'<small>'+t('خالی بماند تا رمز حفظ شود','Leave blank to keep')+'</small>':''}</label>
  ${check('guest',t('اجازه ورود مهمان بدون حساب','Allow guests without accounts'),r.guest)}
+ <label>${t('رمز مخصوص مهمان','Guest-only password')}${pass('guestSecret')}<small>${r.guestPassword?t('خالی بماند تا رمز حفظ شود','Leave blank to keep'):t('اختیاری','Optional')}</small></label>
+ ${r.guestPassword?check('clearGuest',t('حذف رمز مهمان','Remove guest password')):''}
  ${r.password?check('clear',t('حذف رمز قبلی','Clear old password')):''}</div>
  <p>${t('مدیر همیشه می‌تواند با نقش میزبان وارد کلاس فعال شود. برای ورود دیگران، مهمان را مجاز کنید یا در تب کاربران حساب بسازید.','Admins can host enabled classes. Allow guests or create accounts in Users.')}</p></div>
  <div id=accounts><p>${t('برای حساب جدید یا تغییر نام، رمز حداقل ۱۰ نویسه لازم است. برای حفظ رمز، فیلد را خالی بگذارید. در تماس، ارائه‌دهنده فعلاً مجوز عضو عادی دارد.','New or renamed accounts need a 10-character password. Leave blank to keep an existing password. Presenters currently join as members.')}</p><div id=members></div><button type=button onclick="member();this.form.dataset.dirty=1">＋ ${t('افزودن کاربر','Add user')}</button></div>
@@ -512,7 +600,7 @@ function editor(r={active:true,users:[],guest:policy.guest,config:{}},start=0){
  if(form.dataset.saving)return
  form.dataset.saving='1'
  try{
- const b=await api('save',{id:r.id,version:r.version,name:$('title').value,slug,active,guest:$('guest').checked,password:$('rp').value,clear:$('clear')?.checked,users,config})
+ const b=await api('save',{id:r.id,version:r.version,name:$('title').value,slug,active,capacity:Number($('capacity').value),guestPassword:$('guestSecret').value,clearGuest:$('clearGuest')?.checked,guest:$('guest').checked,password:$('rp').value,clear:$('clear')?.checked,users,config})
  if(!b)return
  await list()
  if(startNow)await hostJoin(b.id)
@@ -542,11 +630,13 @@ async function join(){
  <label id=guestLabel>${t('نام نمایشی','Display name')}<input id=displayName autocomplete=off maxlength=64></label>
  <div id=credentials><label>${t('نام کاربری کلاس','Class username')}<input id=user name=username autocomplete=username maxlength=64></label>
  <label>${t('رمز حساب کلاس','Class account password')}<input type=password id=pwd autocomplete=current-password></label></div>
+ ${r.guestPassword?'<label id=guestKey>'+t('رمز مهمان','Guest password')+pass('guestPass')+'</label>':''}
  ${r.password?'<label>'+t('رمز مشترک کلاس','Room password')+pass('rp','required')+'<small>'+t('این رمز برای همه از جمله مهمان‌ها لازم است','Required for everyone including guests')+'</small></label>':''}
  <button type=submit id=submitJoin></button></form>`
  function mode(next){
  guest=next
  err.textContent=''
+ if($('guestKey')){$('guestKey').hidden=!guest;$('guestPass').required=guest;$('guestPass').disabled=!guest}
  $('guestLabel').hidden=!guest
  $('credentials').hidden=guest
  for(const el of [$('user'),$('pwd')]){el.disabled=guest;el.required=!guest}
@@ -570,7 +660,7 @@ async function join(){
  if(!name){err.textContent=t('نام را وارد کنید','Enter a name');return}
  submit.disabled=true
  try{
- const result=await api('join',{id:r.id,name,guest,password:guest?'':$('pwd').value,roomPass:$('rp')?.value})
+ const result=await api('join',{id:r.id,name,guest,guestPass:$('guestPass')?.value,password:guest?'':$('pwd').value,roomPass:$('rp')?.value})
  if(result)enterRoom(r.id,result)
  }finally{submit.disabled=false}
  }

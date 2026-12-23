@@ -32,6 +32,7 @@ pat=r'location\s+/\s*\{[^{}]*?proxy_pass\s+http://127\.0\.0\.1:13100;[^{}]*\}'
 if 'proxy_pass http://127.0.0.1:13101;' not in s:
     if len(re.findall(pat,s))!=1: sys.exit('Unexpected Nginx layout. No changes applied.')
     s=re.sub(pat,lambda _:Path('nginx-single-domain.conf.example').read_text(),s)
+s=s.replace('location = / { return 302 /admin; }','location = / { proxy_pass http://127.0.0.1:13100; proxy_set_header Host $host; }')
 Path('.runtime/new.nginx').write_text(s)
 keys=dict(line.split('=',1) for line in Path('.runtime/jitsi.env').read_text().splitlines() if '=' in line)
 secret=keys['JWT_APP_SECRET']

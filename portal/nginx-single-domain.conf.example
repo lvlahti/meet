@@ -1,4 +1,4 @@
-location = / { return 302 /admin; }
+location = / { proxy_pass http://127.0.0.1:13100; proxy_set_header Host $host; }
 location ~ ^/(login|logout|join|list|save|info|demo|options\.js)$ {
     proxy_pass http://127.0.0.1:13100;
     proxy_set_header Host $host;

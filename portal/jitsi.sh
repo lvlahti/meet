@@ -64,6 +64,14 @@ echo "12531b2c7d0437964c9bc50ab498e8b0bd100eea8891bfc7a62a0e517ecfac94  $D/upstr
 sed -e 's@^        image: .*\/web:.*@        image: lvlahti/meet-web:11509-2@' -e '/^        image: lvlahti\/meet-web/a\        pull_policy: never' "$D/upstream" > "$D/compose.yml"
 grep -q 'pull_policy: never' "$D/compose.yml"
 cp ../index.html "$D/entry.html"
+install -m 644 mod_meet_capacity.lua "$D/cfg/prosody/prosody-plugins-custom/mod_meet_capacity.lua"
+if ! grep -q '^XMPP_MUC_MODULES=.*meet_capacity' "$D/jitsi.env"; then
+ if grep -q '^XMPP_MUC_MODULES=' "$D/jitsi.env"; then
+  sed -i '/^XMPP_MUC_MODULES=/s/$/,meet_capacity/' "$D/jitsi.env"
+ else
+  echo 'XMPP_MUC_MODULES=token_affiliation,meet_capacity' >> "$D/jitsi.env"
+ fi
+fi
 dc config -q
 docker build -f Dockerfile.jitsi -t lvlahti/meet-web:11509-2 .
 dc up -d
@@ -84,7 +92,7 @@ curl -fsS "$web/live.js" -o "$D/live.check"
 grep -q 'function workspace' "$D/live.check"
 curl -fsS "$web/live.css" -o "$D/style.check"
 grep -q 'meet-live' "$D/style.check"
-dc exec -T prosody sh -c 'test -f /prosody-plugins/mod_token_affiliation.lua'
+dc exec -T prosody sh -c 'test -f /prosody-plugins/mod_token_affiliation.lua && test -r /prosody-plugins-custom/mod_meet_capacity.lua'
 if (("${#extra[@]}")); then
  curl -fsS "$web/config.js" -o "$D/config.check"
  grep -A 3 '^config.whiteboard = {' "$D/config.check" | grep -q 'enabled: true'

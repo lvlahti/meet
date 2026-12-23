@@ -2338,7 +2338,7 @@ const face='<circle cx="12" cy="12" r="10"/>'
  }
  const bellShape='<path d="M4 17h16l-2-4V9a6 6 0 0 0-12 0v4zM10 20q2 3 4 0"/>'
  const modesAlert=[t('همهٔ اعلان‌ها','All notifications'),t('فقط قطع صدای اعلان‌ها','Silence notification sounds'),t('قطع همهٔ اعلان‌ها','Disable all notifications')]
- const bell=tool(modesAlert[0],bellShape,()=>setAlerts(prefs.alerts?0:2))
+ const bell=tool(modesAlert[0],bellShape,null)
  const priorEnabled=store.getState()['features/notifications']?.enabled!==false
  // Only affect desktop notifications constructed by this meeting tab.
  const DesktopAlert=window.Notification
@@ -2379,9 +2379,34 @@ const face='<circle cx="12" cy="12" r="10"/>'
  store.dispatch({type:'SET_NOTIFICATIONS_ENABLED',enabled:priorEnabled&&mode!==2})
  if(mode)quietSounds();else restoreSounds()
  }
- bell.oncontextmenu=e=>{
+ bell.onclick=bell.oncontextmenu=e=>{
  e.preventDefault();openUtility(bell)
  modesAlert.forEach((label,i)=>utility.append(button((i===(prefs.alerts||0)?'✓  ':'')+label,()=>setAlerts(i))))
+ const settings=()=>store.getState()['features/base/settings']||{}
+ const sounds={soundsReactions:'REACTION_SOUND',soundsIncomingMessage:'INCOMING_MSG_SOUND',soundsParticipantJoined:'PARTICIPANT_JOINED_SOUND',soundsParticipantLeft:'PARTICIPANT_LEFT_SOUND',soundsTalkWhileMuted:'TALK_WHILE_MUTED_SOUND',soundsParticipantKnocking:'KNOCKING_PARTICIPANT_SOUND'}
+ const option=(key,label)=>{
+ const chat=key==='notify.chatMessages',input=node('input'),row=node('label','meet-alert-choice')
+ input.type='checkbox'
+ input.checked=(chat?settings().userSelectedNotifications?.[key]:settings()[key])!==false
+ const restricted=!chat&&((store.getState()['features/base/config']?.disabledSounds||cfg.disabledSounds||[]).includes(sounds[key])||key==='soundsReactions'&&store.getState()['features/base/conference']?.startReactionsMuted)
+ input.disabled=restricted||(chat?prefs.alerts===2:!!prefs.alerts)
+ if(restricted)input.checked=false
+ input.onchange=()=>{
+ const patch=chat?{userSelectedNotifications:{...settings().userSelectedNotifications,[key]:input.checked}}:{[key]:input.checked}
+ store.dispatch({type:'SETTINGS_UPDATED',settings:patch})
+ }
+ row.append(input,node('span','',label));utility.append(row)
+ }
+ utility.append(node('div','',t('نمایش اعلان','Show notifications')))
+ option('notify.chatMessages',t('پیام‌های گفت‌وگو','Chat messages'))
+ utility.append(node('div','',t('پخش صدا','Play sounds')))
+ option('soundsReactions',t('واکنش‌ها','Reactions'))
+ option('soundsIncomingMessage',t('پیام دریافتی','Incoming message'))
+ option('soundsParticipantJoined',t('ورود به کلاس','Participant joined'))
+ option('soundsParticipantLeft',t('خروج از کلاس','Participant left'))
+ option('soundsTalkWhileMuted',t('صحبت با میکروفون بسته','Speaking while muted'))
+ option('soundsParticipantKnocking',t('ورود به اتاق انتظار','Lobby arrival'))
+ utility.style.left=Math.max(4,head.clientWidth-utility.offsetWidth-8)+'px'
  }
  const full=tool(t('تمام‌صفحه','Full screen'),'',async()=>{
  try{

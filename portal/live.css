@@ -493,3 +493,9 @@ body:has(.meet-light,.premeeting-screen[data-light=true]) #notifications-contain
 }
 #notifications-container :is(button,a):hover{background:color-mix(in srgb,var(--toast-accent) 14%,transparent)!important}
 #notifications-container button svg{fill:currentColor!important}
+
+.meet-room .meet-utility:has(.meet-alert-choice){width:min(285px,92vw);max-height:calc(100dvh - 78px);overflow:auto}
+.meet-room .meet-alert-choice{display:flex;align-items:center;gap:10px;padding:7px 10px;cursor:pointer;border-radius:7px}
+.meet-room .meet-alert-choice:hover{background:var(--hover)}
+.meet-room .meet-alert-choice input{accent-color:var(--accent);width:16px;height:16px;margin:0}
+.meet-room .meet-alert-choice:has(:disabled){opacity:.55}

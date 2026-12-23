@@ -271,6 +271,38 @@ try{
  assert.equal((await post('join',{id:sample.id,name:' teacher ',password})).role,'host')
  await post('join',{id:sample.id,guest:false,name:'teacher',password:'wrong'},403)
  await post('info',{id:room.id},404);await post('list',{},401)
+ await post('login',{password})
+ const rootCookie=cookie,account={customers:true,username:'academy',password,roomLimit:1,seatLimit:5}
+ await post('save',account)
+ await post('save',account,409)
+ cookie=''
+ await post('login',{username:'academy',password})
+ const clientCookie=cookie
+ assert.equal((await post('list',{profile:true})).admin,false)
+ assert.deepEqual(await post('list'),[])
+ await post('list',{customers:true},403)
+ await post('save',{...account,username:'extra'},403)
+ await post('join',{manager:true,id:sample.id},403)
+ await post('list',{history:true,id:sample.id},403)
+ await post('save',{remove:true,id:sample.id,version:sample.version},403)
+ const course={name:'Math',users:[{role:'host',name:'teacher',password}],config:{},guest:true,guestPassword:'example-guest',capacity:4}
+ await post('save',{...course,capacity:6},413)
+ const created=await post('save',course)
+ await post('save',course,413)
+ const visitor={id:created.id,name:'Ali',guest:true}
+ await post('join',visitor,403)
+ const access=await post('join',{...visitor,guestPass:course.guestPassword})
+ assert.equal(JSON.parse(Buffer.from(access.video.jwt.split('.')[1],'base64url')).context.user.capacity,4)
+ assert.equal((await post('join',{id:created.id,name:'teacher',password})).role,'host')
+ const personal=await post('list',{preferences:true})
+ await post('save',{preferences:true,version:personal.version,config:{disableChat:false},guest:true})
+ cookie=rootCookie
+ assert.deepEqual(await post('list',{preferences:true}),changed)
+ assert.equal((await post('list',{customers:true}))[0].used,1)
+ await post('save',{...account,edit:true,seatLimit:2},413)
+ await post('save',{...account,edit:true,password:'test-new-password'})
+ cookie=clientCookie
+ await post('list',{},401)
  console.log('PASS')
 }finally{if(child.exitCode===null)await stop();unlinkSync(DB);rmdirSync(dir)}
 
