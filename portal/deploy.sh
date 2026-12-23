@@ -23,11 +23,16 @@ target=''
 if grep -qx 'MEET_PROXY=nginx' .env; then
   target=portal
   export COMPOSE_PROJECT_NAME=lvlahti-meet
+  install -d -m 755 -o 1000 -g 1000 .runtime/cfg/prosody/prosody-plugins-custom/chat
   override=$(mktemp)
   trap 'rm -f "$override"' EXIT
   cat > "$override" <<'YAML'
 services:
   portal:
+    environment:
+      MEET_CHAT_FLAGS: /chat-flags
+    volumes:
+      - ./.runtime/cfg/prosody/prosody-plugins-custom/chat:/chat-flags
     ports:
       - "127.0.0.1:13100:3100"
   proxy:

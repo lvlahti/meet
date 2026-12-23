@@ -65,15 +65,15 @@ document.addEventListener('contextmenu',openOptions,true)
 document.addEventListener('keydown',openOptions,true)
 const allowed=k=>!cfg.toolbarButtons||cfg.toolbarButtons.includes(k)
 const number=n=>n.toLocaleString(en?'en':'fa')
-const names=[t('کاربران','Users'),t('اسناد','Documents'),t('دوربین‌ها','Cameras'),t('گفت‌وگو','Chat'),t('یادداشت شخصی','Personal notes'),t('اتاق‌های گروهی','Breakout rooms'),t('اشتراک صفحه','Screen share'),t('وایت‌برد','Whiteboard'),t('نظرسنجی','Polls')]
+const names=[t('کاربران','Users'),t('اسناد','Documents'),t('دوربین‌ها','Cameras'),t('گفت‌وگو','Chat'),t('یادداشت','Notes'),t('اتاق‌های گروهی','Breakout rooms'),t('اشتراک صفحه','Screen share'),t('وایت‌برد','Whiteboard'),t('نظرسنجی','Polls'),t('دوربین میزبان','Host camera')]
 const presets=[
- [[72,0,28,55],[0,0,72,75],[0,75,72,25],[72,55,28,45]],
+ [[72,0,28,60],null,[0,0,72,100],[72,60,28,40]],
  [[74,0,26,57],[0,0,74,100],null,[74,57,26,43]],
  [[75,0,25,100],[25,0,50,70],[25,70,50,30],[0,0,25,100]],
  [[75,0,25,50],[0,0,75,100],null,null,[75,50,25,50]],
  [null,[0,0,100,100]]
 ]
-const modes=[t('اتاق','Room'),t('ارائه','Presentation'),t('گفت‌وگو','Discussion'),t('همکاری','Collaboration'),t('تمرکز','Focus')]
+const modes=[t('پیش‌فرض','Default'),t('ارائه','Presentation'),t('گفت‌وگو','Discussion'),t('همکاری','Collaboration'),t('تمرکز','Focus')]
 const node=(tag,cls,text)=>{
  const n=document.createElement(tag)
  if(cls)n.className=cls
@@ -118,7 +118,7 @@ function workspace(page,store,conf){
  if(picker.selectedIndex<0)picker.selectedIndex=0
  menu.hidden=true
  const more=button('•••',()=>{
- if(more.hidden||(!editable()&&!presenting))return
+ if(more.hidden)return
  reactionList.hidden=soundMenu.hidden=classMenu.hidden=deviceMenu.hidden=true
  menu.hidden=!menu.hidden
  menu.style.left=Math.max(4,Math.min(head.clientWidth-menu.offsetWidth-4,more.offsetLeft-8))+'px'
@@ -232,14 +232,19 @@ function workspace(page,store,conf){
  catch{notice(t('چیدمان ارسال نشد','Layout could not be shared'))}
  finally{posting=false;if(layoutPending)sendLayout()}
  }
+ function ensureLayout(mode,title){
+ while(picker.options.length<=mode)picker.add(new Option('',picker.options.length))
+ if(mode>=5&&title)picker.options[mode].textContent=title
+ }
  function receiveLayout(layout){
 
  if(!layoutReceived){layoutReceived=true;if(!layout&&editable())publishLayout()}
  if(!layout||posting||layoutPending||layout.rev<=(sharedLayout?.rev||0)||desk.querySelector('.moving'))return
  sharedLayout=layout
+ ensureLayout(layout.mode,layout.title)
  picker.selectedIndex=layout.mode;savedKey='layout-'+layout.mode
  boxes=structuredClone(layout.boxes);z=Math.max(5,...layout.order)
- panels.forEach((p,k)=>{p.style.zIndex=layout.order[k];place(k)})
+ panels.forEach((p,k)=>{p.style.zIndex=layout.order[k]??2;place(k)})
  fit()
  }
  let boxes=[],z=5,savedKey=''
@@ -254,7 +259,7 @@ function workspace(page,store,conf){
  if(blocked(k))return
  menu.hidden=true
  if(k===5)return openGroups()
- const defaults={0:[72,0,28,55],1:[0,0,68,74],3:[58,32,42,68],6:[6,7,64,75],7:[10,8,68,82],8:[20,12,35,70]}
+ const defaults={9:[2,2,25,30],4:[12,12,42,46],0:[72,0,28,60],1:[0,0,68,74],3:[58,32,42,68],6:[6,7,64,75],7:[10,8,68,82],8:[20,12,35,70]}
  if(!editable()){
  // Media may arrive before the host's layout. Keep local zoom independent.
  if(!boxes[k]&&!temporaryPanels.has(k)){
@@ -299,6 +304,7 @@ function workspace(page,store,conf){
  const add=button(name,()=>{
  if(!editable()&&!canPresent(k))return
  openPanel(k)
+ if(k===4&&!editable())rpc('note-open').catch(()=>notice(t('یادداشت باز نشد','Could not open notes')))
  if(k===1&&mine('documents'))pickFile()
  if(k===7)startBoard()
  if(k===8)openPolls()
@@ -1258,11 +1264,123 @@ const groupForm=node('form','meet-group-form'),groupInput=node('input'),groupLis
  groupList.append(card)
  }
  }
- const note=node('textarea')
- note.placeholder=t('یادداشت فقط روی این دستگاه…','Notes on this device…')
- try{note.value=localStorage.getItem(cacheKey+'.note')||''}catch{}
- note.oninput=()=>{try{localStorage.setItem(cacheKey+'.note',note.value)}catch{}}
- notes.append(note)
+ const note=node('div','meet-note'),noteTools=node('div','meet-note-tools'),noteStatus=node('small')
+ notes.classList.add('meet-notepad')
+ notes.append(noteTools,note,noteStatus)
+ note.dir='auto';note.setAttribute('role','textbox');note.setAttribute('aria-multiline','true')
+ note.setAttribute('aria-label',names[4]);note.contentEditable='false';noteTools.hidden=true
+ let noteRev=0,noteDirty=false,noteSaving=false,noteTimer,noteSelection,noteOpened=Date.now()-2000
+ function captureSelection(){
+ const s=getSelection()
+ if(s.rangeCount&&note.contains(s.getRangeAt(0).commonAncestorContainer))noteSelection=s.getRangeAt(0).cloneRange()
+ }
+ note.onkeyup=e=>{captureSelection();e.stopPropagation()};note.onmouseup=note.onfocusout=captureSelection
+ function formatMemo(command,value){
+ if(!note.isContentEditable)return
+ if(command==='insertText'&&document.activeElement===note)captureSelection()
+ note.focus()
+ if(noteSelection&&note.contains(noteSelection.commonAncestorContainer)){
+ const selection=getSelection();selection.removeAllRanges();selection.addRange(noteSelection)
+ }
+ document.execCommand('styleWithCSS',false,false)
+ document.execCommand(command,false,value)
+ captureSelection();queueNote()
+ }
+ for(const [key,label,text] of [['bold',t('پررنگ','Bold'),'B'],['italic',t('مورب','Italic'),'I'],['underline',t('زیرخط','Underline'),'U'],['createLink',t('افزودن پیوند','Insert link'),'↗'],['unlink',t('حذف پیوند','Remove link'),'⨯']]){
+ const b=button(text,()=>{
+ if(key!=='createLink')return formatMemo(key)
+ const href=prompt(t('نشانی امن پیوند','HTTPS link'),'https://')
+ if(!href)return
+ let url;try{url=new URL(href)}catch{}
+ if(url?.protocol!=='https:'||url.username||url.password||href.length>2048)return notice(t('نشانی معتبر HTTPS وارد کنید','Enter a valid HTTPS address'))
+ if(!noteSelection||noteSelection.collapsed){
+ formatMemo('insertText',url.href)
+ const selection=getSelection(),range=selection.rangeCount&&selection.getRangeAt(0)
+ if(!range||range.endContainer.nodeType!==3||range.endOffset<url.href.length)return
+ range.setStart(range.endContainer,range.endOffset-url.href.length);captureSelection()
+ }
+ formatMemo(key,url.href)
+ })
+ b.dataset.command=key;b.title=label;b.setAttribute('aria-label',label)
+ b.onmousedown=e=>e.preventDefault();noteTools.append(b)
+ }
+ const fonts=node('select'),ink=node('input')
+ for(const font of ['MeetUI','Tahoma','Arial','Georgia','monospace'])fonts.add(new Option(font==='MeetUI'?t('پیش‌فرض','Default'):font,font))
+ fonts.title=t('قلم','Font');fonts.onchange=()=>formatMemo('fontName',fonts.value)
+ ink.type='color';ink.value='#427ce6';ink.title=t('رنگ متن','Text color');ink.onchange=()=>formatMemo('foreColor',ink.value)
+ noteTools.append(fonts,ink)
+ note.onbeforeinput=e=>{if(e.inputType==='insertParagraph'){e.preventDefault();formatMemo('insertLineBreak')}}
+ note.onpaste=e=>{e.preventDefault();formatMemo('insertText',e.clipboardData.getData('text/plain'))}
+ note.ondrop=e=>e.preventDefault()
+ note.onclick=e=>{
+ const a=e.target.closest('a')
+ if(a){e.preventDefault();if(!note.isContentEditable||e.ctrlKey||e.metaKey)window.open(a.href,'_blank','noopener,noreferrer')}
+ }
+ function memoRuns(){
+ const runs=[]
+ function walk(el,style){
+ if(el.nodeType===3){if(el.data)runs.push({...style,text:el.data});return}
+ const next={...style}
+ if(el.matches('b,strong'))next.b=true
+ if(el.matches('i,em'))next.i=true
+ if(el.matches('u'))next.u=true
+ if(el.matches('a'))next.url=el.href
+ if(el.matches('font[color]'))next.color=el.getAttribute('color')
+ if(el.matches('font[face]'))next.font=el.getAttribute('face')
+ if(el.matches('br')){runs.push({text:'\n'});return}
+ if(el!==note&&el.matches('div,p')&&el.previousSibling)runs.push({text:'\n'})
+ if(el!==note&&el.matches('div,p')&&el.childNodes.length===1&&el.firstChild.nodeName==='BR')return
+ for(const child of el.childNodes)walk(child,next)
+ }
+ walk(note,{})
+ return runs
+ }
+ function renderMemo(memo){
+ noteSelection=null;note.replaceChildren()
+ for(const run of memo.runs){
+ let el=document.createTextNode(run.text)
+ const wrap=tag=>{const parent=node(tag);parent.append(el);el=parent}
+ if(run.font||run.color){wrap('font');if(run.color)el.color=run.color;if(run.font)el.face=run.font}
+ if(run.b)wrap('b')
+ if(run.i)wrap('i')
+ if(run.u)wrap('u')
+ if(run.url&&/^https:\/\//i.test(run.url)){wrap('a');el.href=run.url;el.target='_blank';el.rel='noopener noreferrer'}
+ note.append(el)
+ }
+ styleInk();noteRev=memo.rev
+ }
+ function styleInk(){for(const el of note.querySelectorAll("font[color]"))el.style.setProperty("--memo-ink",el.color)}
+ function queueNote(){
+ styleInk()
+ if(!note.isContentEditable)return
+ noteDirty=true;noteStatus.textContent=t('در حال ذخیره…','Saving…')
+ clearTimeout(noteTimer);noteTimer=setTimeout(saveMemo,380)
+ }
+ note.oninput=queueNote
+ async function saveMemo(){
+ if(!noteDirty||noteSaving||disposed)return
+ noteSaving=true;noteDirty=false
+ try{
+ const saved=await rpc('note-write',{runs:memoRuns(),rev:noteRev})
+ noteRev=saved.rev
+ noteStatus.textContent=t('ذخیره شد','Saved')
+ }catch(e){
+ noteDirty=true
+ noteStatus.textContent=e.status===409?t('یادداشت هم‌زمان تغییر کرد. متن خود را کپی کنید و نسخهٔ تازه را بگیرید.','Another edit was saved. Copy your draft and reload the note.'):t('ذخیره نشد. دسترسی و طول متن را بررسی کنید.','Save failed. Check access and text length.')
+ if(e.status===409)noteStatus.append(button(t('دریافت نسخه تازه','Reload note'),()=>{noteDirty=false;noteStatus.textContent='';readRights()}))
+ return
+ }finally{noteSaving=false}
+ if(noteDirty)await saveMemo()
+ }
+ function syncMemo(data){
+ const write=mine('notes')
+ noteTools.hidden=!write
+ if(note.isContentEditable!==write)note.contentEditable=String(write)
+ if(!write){if(noteDirty)renderMemo(data.memo||{rev:0,runs:[]});noteDirty=false;clearTimeout(noteTimer)}
+ if(data.memo&&data.memo.rev>noteRev&&!noteDirty&&!noteSaving)renderMemo(data.memo)
+ if(host&&data.noteOpen>noteOpened){noteOpened=data.noteOpen;if(!boxes[4])openPanel(4)}
+ }
+
  const who=p=>clean(p.name||p.displayName||p.userContext?.name||(p.local?ticket.displayName:''))||t('شرکت‌کننده','Participant')
  const role=p=>{
  const r=profile(p)?.role||(p.local?ticket.role:p.userContext?.classRole)
@@ -1318,9 +1436,46 @@ const groupForm=node('form','meet-group-form'),groupInput=node('input'),groupLis
  const stream=node('div','meet-messages'),composer=node('form','meet-composer'),field=node('input')
  field.maxLength=2000;field.required=true
  const send=node('button','',t('ارسال','Send'))
- tabs.append(publicTab,privateTab,colors)
+ const chatMenu=node('div','meet-menu meet-chat-options'),chatHeader=panels[3].firstChild
+ let chatRule={},chatBusy=false
+ const hiddenMessages=new WeakSet()
+ function syncChat(rule){
+ if(!rule||(chatRule.rev||0)>=rule.rev)return
+ if(rule.cleared&&rule.cleared!==chatRule.cleared){
+ for(const m of store.getState()['features/chat']?.messages||[]){
+ if(!m.timestamp||Number(m.timestamp)<=rule.cleared){
+ hiddenMessages.add(m)
+ if(m.messageId&&!m.isModerated&&!m.lobbyChat&&!m.fileMetadata)store.dispatch({type:'MODERATE_MESSAGE',messageId:m.messageId})
+ }
+ }
+ sentColors.clear();pendingColors.length=0
+ }
+ chatRule=rule
+ chatMenu.hidden=true;paint(true)
+ }
+ async function moderate(change){
+ if(!host||chatBusy)return
+ if(change.clear&&!confirm(t('همهٔ پیام‌های عمومی و خصوصی از نمای گفت‌وگوی همه پاک شوند؟','Clear public and private messages from everyone’s chat view?')))return
+ chatBusy=true
+ try{syncChat(await rpc('chat-set',change))}
+ catch{notice(t('تغییر گفت‌وگو انجام نشد','Chat update failed'))}
+ finally{chatBusy=false}
+ }
+ const chatOptions=button('•••',()=>{
+ chatMenu.hidden=!chatMenu.hidden
+ if(chatMenu.hidden)return
+ chatMenu.replaceChildren(node('span','',t('رنگ پیام من','My message color')),colors)
+ if(host)chatMenu.append(button(chatRule.locked?t('باز کردن گفت‌وگو','Unfreeze chat'):t('قفل گفت‌وگو','Freeze chat'),()=>moderate({locked:!chatRule.locked})),
+ button(t('پاک کردن همهٔ پیام‌ها','Clear all messages'),()=>moderate({clear:true})))
+ })
+ chatOptions.title=t('تنظیمات گفت‌وگو','Chat settings');chatOptions.setAttribute('aria-label',chatOptions.title)
+ chatHeader.insertBefore(chatOptions,chatHeader.querySelector('.meet-zoom-button'))
+ chatMenu.hidden=true;panels[3].append(chatMenu)
+ tabs.append(publicTab,privateTab)
+
  composer.append(field,send);chat.append(tabs,threads,stream,composer)
- for(const target of [composer,note,threads,colors])target.onkeydown=target.onkeyup=e=>e.stopPropagation()
+ note.onkeydown=e=>e.stopPropagation()
+ for(const target of [composer,threads,colors])target.onkeydown=target.onkeyup=e=>e.stopPropagation()
  let thread='',lastThread='',nextUnread='',signature='',prevMessages,roster=[],menuTarget
  const drafts=new Map(),seen=new WeakSet(),known=new Map()
  const context=node('div','meet-context')
@@ -1348,7 +1503,7 @@ const groupForm=node('form','meet-group-form'),groupInput=node('input'),groupLis
  field.value=drafts.get(thread)||''
  paint(true);stream.scrollTop=stream.scrollHeight
  }
-const rightsNames={audio:t('میکروفون','Microphone'),video:t('دوربین','Camera'),desktop:names[6],documents:t('بارگذاری اسناد','Upload documents'),board:t('نوشتن روی وایت‌برد','Edit whiteboard')}
+const rightsNames={audio:t('میکروفون','Microphone'),video:t('دوربین','Camera'),desktop:names[6],documents:t('بارگذاری اسناد','Upload documents'),board:t('نوشتن روی وایت‌برد','Edit whiteboard'),notes:t('ویرایش یادداشت','Edit notes')}
  let policy={members:{}},rightsBusy=false,boardRequest=Date.now()-10000
  const member=p=>{
  if(p.local)return policy.self
@@ -1409,12 +1564,13 @@ const rightsNames={audio:t('میکروفون','Microphone'),video:t('دوربی�
  if(data.title&&title.textContent!==data.title)title.textContent=data.title
  paintReactions()
  receiveLayout(data.layout)
+ syncChat(data.chat);syncMemo(data);syncCameras(data.cameras)
  displayRequests(data)
  if(old){
  const changes=Object.keys(rightsNames).filter(k=>old.rights[k]!==self.rights[k])
  if(changes.length)notice(changes.map(k=>rightsNames[k]+(self.rights[k]?t(' فعال شد',' enabled'):t(' غیرفعال شد',' disabled'))).join(' · '))
  }
- if(!host&&presenting===(self.role!=='participant')&&(!old||['desktop','board','documents'].some(k=>old.rights[k]!==self.rights[k])))rebuildMenus()
+ if(!host&&presenting===(self.role!=='participant')&&(!old||['desktop','board','documents','notes'].some(k=>old.rights[k]!==self.rights[k])))rebuildMenus()
  if(presenting!==(self.role!=='participant')){
  presenting=self.role!=='participant';rebuildMenus();lastPoll='';lastCount=-1;pollDraft=false;pollBody.replaceChildren();surveyRequest()
  }
@@ -1485,6 +1641,9 @@ const rightsNames={audio:t('میکروفون','Microphone'),video:t('دوربی�
  context.replaceChildren();context.hidden=false
  if(p)menuTarget=p.id
  if(chatAllowed)context.append(button(t('گفت‌وگوی خصوصی','Private chat'),()=>{context.hidden=true;showChat(menuTarget)}))
+ if(!p&&!host&&allowed('desktop')&&!mine('desktop'))context.append(button(t('درخواست اشتراک صفحه','Request screen sharing'),()=>{context.hidden=true;toggleScreenShare()}))
+ if(!p&&!host)context.append(button(labels.info,()=>{context.hidden=true;resourcesView('info')}))
+ if(!p&&!host)context.append(button(labels.qa,()=>{context.hidden=true;resourcesView('qa')}))
  if(!p)context.append(button(names[5],()=>{context.hidden=true;openGroups()}),button(t('مدیریت کاربران','Manage users'),()=>{context.hidden=true;store.dispatch({type:'PARTICIPANTS_PANE_OPEN'})}))
  if(manage){
  const targets=p?[p]:roster.filter(x=>!x.local&&role(x)===2)
@@ -1532,8 +1691,17 @@ const rightsNames={audio:t('میکروفون','Microphone'),video:t('دوربی�
  context.style.left=Math.max(0,Math.min((pointer(e)[0]||r.left)-rect.left,rect.width-context.offsetWidth))+'px'
  context.style.top=Math.max(0,Math.min((pointer(e)[1]||r.bottom)-rect.top,rect.height-context.offsetHeight))+'px'
  }
- composer.onsubmit=e=>{
+ composer.onsubmit=async e=>{
  e.preventDefault()
+ if(chatRule.locked||chatBusy)return
+ const original=field.value,target=thread
+ if(ticket.access){
+ chatBusy=true
+ try{syncChat(await rpc('chat-check'))}
+ catch{notice(t('وضعیت گفت‌وگو دریافت نشد','Chat status unavailable'));return}
+ finally{chatBusy=false}
+ if(chatRule.locked||thread!==target||field.value!==original||disposed)return
+ }
  const state=store.getState(),message=field.value.trim()
  const peer=thread?state['features/base/participants'].remote.get(thread):undefined
  if(!message||thread&&!peer||!canSend(state,peer))return
@@ -1553,7 +1721,7 @@ const rightsNames={audio:t('میکروفون','Microphone'),video:t('دوربی�
  if(!c)return
  const local=state['features/base/participants'].local?.id
  const peers=new Map(roster.filter(p=>!p.local).map(p=>[p.id,p]))
- const enabled=thread?peers.has(thread)&&canSend(state,peers.get(thread)):canSend(state)
+ const enabled=!chatRule.locked&&(thread?peers.has(thread)&&canSend(state,peers.get(thread)):canSend(state))
  const key=[prevRoster,thread,enabled,panels[3].hidden,document.hidden,!!c.isOpen].join('|')
  if(!force&&signature===key&&prevMessages===c.messages)return
  signature=key;prevMessages=c.messages
@@ -1561,6 +1729,7 @@ const rightsNames={audio:t('میکروفون','Microphone'),video:t('دوربی�
  const messages=[],unread=new Map(),choices=new Map()
  for(const p of peers.values())if(canSend(state,p))choices.set(p.id,who(p))
  for(const m of c.messages||[]){
+ if(hiddenMessages.has(m)||chatRule.cleared&&Number(m.timestamp)<=chatRule.cleared)continue
  if(m.lobbyChat||m.sentToVisitor||m.isDeleted||m.isModerated||m.isReaction||typeof m.message!=='string')continue
  const own=m.participantId===local
  const target=m.privateMessage?(own?m.recipientId:m.participantId):''
@@ -1587,7 +1756,7 @@ const rightsNames={audio:t('میکروفون','Microphone'),video:t('دوربی�
  threads.value=thread
  }
  field.disabled=send.disabled=!enabled
- field.placeholder=!enabled?t('ارسال در دسترس نیست','Sending unavailable'):thread?t('پیام خصوصی به ','Private message to ')+choices.get(thread):t('پیام به همه…','Message everyone…')
+ field.placeholder=chatRule.locked?t('گفت‌وگو قفل است','Chat is frozen'):!enabled?t('ارسال در دسترس نیست','Sending unavailable'):thread?t('پیام خصوصی به ','Private message to ')+choices.get(thread):t('پیام به همه…','Message everyone…')
  stream.replaceChildren()
  if(thread==='*')stream.append(node('small','',count?t('از فهرست بالا پیام‌های خوانده‌نشده را باز کنید','Choose an unread conversation above'):t('پیام خصوصی خوانده‌نشده ندارید','No unread private messages')))
  for(const m of messages.slice(-150)){
@@ -1713,7 +1882,7 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  const theme=button(t('تغییر تم','Switch theme'),()=>{prefs.light=!prefs.light;page.classList.toggle('meet-light',!!prefs.light);window.meetBrand?.(!!prefs.light);save();menu.hidden=true})
  if(!blocked(0))menu.append(button(t('مدیریت کاربران','Manage users'),()=>{menu.hidden=true;store.dispatch({type:'PARTICIPANTS_PANE_OPEN'})}))
  menu.append(advanced,node('strong','meet-menu-label',t('چیدمان و ظاهر','Layout and theme')),reset,theme)
- const outside=e=>{if(!classMenu.contains(e.target)&&!classButton.contains(e.target)&&e.target!==title)classMenu.hidden=true;if(!deviceMenu.contains(e.target)&&!deviceAnchor?.contains(e.target))deviceMenu.hidden=true;if(!reactionList.contains(e.target)&&!react.contains(e.target))reactionList.hidden=true;if(!soundMenu.contains(e.target)&&!soundArrow.contains(e.target))soundMenu.hidden=true;if(!menu.contains(e.target)&&!more.contains(e.target))menu.hidden=true;if(!context.contains(e.target))context.hidden=true}
+ const outside=e=>{if(!chatMenu.contains(e.target)&&!chatOptions.contains(e.target))chatMenu.hidden=true;if(!classMenu.contains(e.target)&&!classButton.contains(e.target)&&e.target!==title)classMenu.hidden=true;if(!deviceMenu.contains(e.target)&&!deviceAnchor?.contains(e.target))deviceMenu.hidden=true;if(!reactionList.contains(e.target)&&!react.contains(e.target))reactionList.hidden=true;if(!soundMenu.contains(e.target)&&!soundArrow.contains(e.target))soundMenu.hidden=true;if(!menu.contains(e.target)&&!more.contains(e.target))menu.hidden=true;if(!context.contains(e.target))context.hidden=true}
  document.addEventListener('pointerdown',outside)
  function place(k){
  const p=panels[k]
@@ -1759,7 +1928,7 @@ const pollBox=panels[8].children[1],pollStatus=node('small'),pollBody=node('div'
  }
  function render(){
  savedKey='layout-'+picker.selectedIndex
- boxes=structuredClone(prefs[savedKey]||presets[picker.selectedIndex])
+ boxes=structuredClone(prefs[savedKey]||presets[picker.selectedIndex]||Array(10).fill(null))
  if(!written&&!store.getState()['features/chat']?.isOpen)boxes[8]=null
  panels.forEach((p,k)=>{p.style.zIndex=k===1?'2':'4';place(k)})
  if(!host&&sharedLayout){boxes=structuredClone(sharedLayout.boxes);panels.forEach((p,k)=>{p.style.zIndex=sharedLayout.order[k];place(k)})}
@@ -1872,31 +2041,33 @@ const face='<circle cx="12" cy="12" r="10"/>'
  }))
  }
  function nativePreferences(tab){
- hideMenus();advanced.click()
- let attempts=0
- const timer=setInterval(()=>{
- const target=[...document.querySelectorAll('#overflow-context-menu [role=button],#overflow-context-menu [role=menuitem],#overflow-context-menu button,.popover-content .overflow-menu-item')].find(el=>/^(settings|تنظیمات)(\s|$)/i.test((el.textContent||el.ariaLabel||'').trim()))
- if(target||++attempts>12||disposed)clearInterval(timer)
- if(target&&!disposed){
- target.click()
- if(tab!=='video'&&tab!=='audio')return
- let retries=0
- const selectTab=setInterval(()=>{
- const button=document.getElementById('dialogtab-button-'+tab+'_tab')
- if(disposed||button||++retries>40)clearInterval(selectTab)
- if(button&&!disposed)button.click()
- },50)
+ hideMenus()
+ const wanted=typeof tab==='string'?tab:''
+ let tries=0,clicked=false
+ const findTab=()=>document.getElementById('dialogtab-button-'+wanted+'_tab')
+ const tick=()=>{
+ if(disposed||++tries>55){clearInterval(timer);if(!disposed)notice(t('تنظیمات در دسترس نیست','Settings unavailable'));return}
+ const targetTab=wanted&&findTab()
+ if(targetTab){clearInterval(timer);targetTab.click();return}
+ if(clicked){
+ if(!wanted&&document.querySelector('.settings-dialog,[id^="dialogtab-button-"]'))clearInterval(timer)
+ return
  }
- },60)
+ const items=[...document.querySelectorAll('#overflow-context-menu [role=button],#overflow-context-menu [role=menuitem],#overflow-context-menu button,.popover-content .overflow-menu-item')]
+ const target=items.find(el=>[el.ariaLabel,el.textContent,...Array.from(el.querySelectorAll('span'),s=>s.textContent)].some(v=>/^(settings|تنظیمات)$/i.test(v?.trim()||''))&&!/quality|کیفیت/i.test(el.textContent))
+ if(target){clicked=true;target.click()}
+ }
+ const timer=setInterval(tick,60)
+ if(!findTab())advanced.click()
  }
  function openDevices(kind,b){
  if(deviceKind===kind&&!deviceMenu.hidden){deviceMenu.hidden=true;return}
  hideMenus();deviceMenu.replaceChildren();deviceKind=kind;deviceAnchor=b
  deviceSelect(deviceMenu,kind+'input')
  const audio=kind==='audio'
- deviceMenu.append(button(audio?t('تنظیمات پیشرفته صدا','Advanced audio settings'):t('تنظیمات تصویر و پس‌زمینه','Video and background settings'),()=>nativePreferences(kind)))
+ deviceMenu.append(button(audio?t('تنظیمات پیشرفته میکروفون','Advanced microphone settings'):t('تنظیمات پیشرفته ویدیو','Advanced video settings'),()=>nativePreferences(kind)))
  if(audio&&host&&hadRooms)deviceMenu.append(button(sender?announce.textContent:t('اعلام همگانی به همهٔ اتاق‌ها','Broadcast to all rooms'),broadcast))
- if(audio)deviceMenu.append(button(t('تنظیمات بلندگو','Speaker settings'),openSound))
+ if(!audio)deviceMenu.append(button(t('پس‌زمینه‌های مجازی','Virtual backgrounds'),()=>nativePreferences('virtual-background')))
  popup(deviceMenu,b)
  }
  function openSound(){
@@ -2082,6 +2253,9 @@ const face='<circle cx="12" cy="12" r="10"/>'
  clearTimeout(layoutTimer)
  while(posting)await new Promise(done=>setTimeout(done,40))
  if(layoutPending)await sendLayout()
+ while(noteSaving)await new Promise(done=>setTimeout(done,35))
+ await saveMemo()
+ if(noteDirty)throw Error('Unsaved note')
  const payload=await rpc('ending',values())
  endingSent=true
  await conf.end()
@@ -2097,11 +2271,48 @@ const face='<circle cx="12" cy="12" r="10"/>'
  function linkTo(url,label){
  const a=node('a','',label);a.href=url;a.target='_blank';a.rel='noopener noreferrer';return a
  }
- const labels={team:t('فضای میزبان و ارائه‌دهنده','Host & presenter area'),layouts:t('چیدمان‌ها','Layouts'),access:t('مدیریت ورود و دسترسی','Access & entry'),roles:t('تغییر نقش','Change role'),info:t('اطلاعات جلسه','Meeting information'),links:t('پیوندها','Web links'),qa:t('پرسش و پاسخ','Q & A'),files:t('فایل‌ها','Files'),stats:t('مشارکت کاربران','Engagement dashboard'),phone:t('تماس تلفنی و تصویری','Video telephony'),note:t('یادداشت مشترک','Shared notes')}
+ const labels={team:t('فضای میزبان و ارائه‌دهنده','Host & presenter area'),layouts:t('چیدمان‌ها','Layouts'),access:t('مدیریت ورود و دسترسی','Access & entry'),roles:t('تغییر نقش','Change role'),info:t('اطلاعات جلسه','Meeting information'),links:t('پیوندها','Web links'),qa:t('پرسش و پاسخ','Q & A'),files:t('فایل‌ها','Files'),stats:t('مشارکت کاربران','Engagement dashboard'),phone:t('تماس تلفنی و تصویری','Video telephony')}
  function localView(key){
  showDialog(labels[key])
  if(key==='layouts'){
- modes.forEach((label,i)=>body.append(button((picker.selectedIndex===i?'✓ ':'')+label,()=>{picker.selectedIndex=i;picker.onchange();modal.close()})))
+ const existing=new Map()
+ const open=async snapshot=>{
+ if(!host)return
+ clearTimeout(layoutTimer)
+ while(posting)await new Promise(done=>setTimeout(done,35))
+ if(layoutPending)await sendLayout()
+ const mode=snapshot.mode
+ ensureLayout(mode,snapshot.title)
+ picker.selectedIndex=mode;savedKey='layout-'+mode
+ boxes=structuredClone(snapshot.boxes)
+ temporaryPanels.clear()
+ panels.forEach((p,k)=>{p.style.zIndex=snapshot.order?.[k]??2;place(k)})
+ save();publishLayout();modal.close()
+ }
+ const options=node('div','meet-resource-list')
+ const create=action(t('افزودن چیدمان','Add layout'),async()=>{
+ const title=prompt(t('نام چیدمان جدید','New layout name'))?.trim()
+ if(!title)return
+ try{await open(await rpc('layout-add',{title}))}
+ catch{notice(t('نام تکراری است یا چیدمان ساخته نشد.','Use a unique layout name.'))}
+ })
+ body.append(options)
+ if(!scope)body.append(create)
+ function fill(){
+ options.replaceChildren()
+ const entries=new Map(modes.map((name,mode)=>[mode,{mode,title:name,boxes:presets[mode]}]))
+ for(const [mode,value] of existing)entries.set(mode,value)
+ for(const [i,value] of entries){
+ const label=modes[i]||value.title||picker.options[i]?.textContent
+ options.append(button((picker.selectedIndex===i?'✓ ':'')+label,()=>open(value)))
+ }
+ }
+ fill()
+ if(!scope)rpc('layout-list').then(rows=>{
+ for(const row of rows||[])existing.set(row.mode,row)
+ if(sharedLayout)existing.set(sharedLayout.mode,sharedLayout)
+ fill()
+ }).catch(()=>notice(t('بارگذاری چیدمان‌ها ناموفق بود','Could not load layouts')))
  body.append(button(reset.textContent,()=>{reset.click();modal.close()}))
  }else if(key==='roles'){
  for(const p of roster.filter(x=>!x.local&&role(x)!==0)){
@@ -2166,9 +2377,6 @@ const face='<circle cx="12" cy="12" r="10"/>'
  add(linkTo(item.url,item.text+' · '+new URL(item.url).host))
  if(presenting)add(button(t('حذف','Remove'),()=>load({op:'unlink',id:item.id})))
  }
- }else if(key==='note'){
- add(node('p','',data.note||t('هنوز یادداشتی ثبت نشده','No notes yet')))
- if(presenting&&!field.dataset.started){field.value=data.note;field.dataset.started='1'}
  }else{
  for(const item of key==='team'?data.team:data.questions){
  add(node('strong','',item.name),node('p','',item.text))
@@ -2180,17 +2388,17 @@ const face='<circle cx="12" cy="12" r="10"/>'
  }catch{failure()}
  }
  const field=node('textarea'),url=node('input')
- field.dir='auto';field.rows=key==='note'?6:2;field.maxLength=key==='note'?5000:1000
+ field.dir='auto';field.rows=2;field.maxLength=1000
  if(key==='files'&&mine('documents')){
  const upload=node('input');upload.type='file';upload.accept=file.accept
  upload.onchange=async()=>{upload.disabled=true;try{await uploadResource(upload.files[0]);await load()}catch{failure()}finally{upload.disabled=false}}
  body.append(upload)
  }
- if(key==='qa'||presenting&&['note','team','links'].includes(key)){
+ if(key==='qa'||presenting&&['team','links'].includes(key)){
  if(key==='links'){url.type='url';url.dir='ltr';url.placeholder='https://';body.append(url);field.placeholder=t('عنوان پیوند','Link title')}
- body.append(field,action(key==='note'?t('ذخیره','Save'):t('ارسال','Send'),async()=>{
- await load({op:({qa:'ask',team:'team',note:'note',links:'link'})[key],url:url.value,text:field.value})
- if(!error.textContent&&key!=='note'){field.value='';url.value=''}
+ body.append(field,action(t('ارسال','Send'),async()=>{
+ await load({op:({qa:'ask',team:'team',links:'link'})[key],url:url.value,text:field.value})
+ if(!error.textContent){field.value='';url.value=''}
  }))
  }
  if(!['info','access'].includes(key))viewTimer=setInterval(()=>load(),3500)
@@ -2271,9 +2479,9 @@ const face='<circle cx="12" cy="12" r="10"/>'
  }
  }
  const controlsByIndex=new Map([...menu.querySelectorAll('[data-panel]')].map(b=>[Number(b.dataset.panel),b]))
- const presentationTools=new Map([[6,'desktop'],[1,'documents'],[7,'board']])
+ const presentationTools=new Map([[6,'desktop'],[1,'documents'],[7,'board'],[4,'notes']])
  function canPresent(k){
- return presenting&&presentationTools.has(k)&&mine(presentationTools.get(k))&&(k===1||allowed(k===6?'desktop':'whiteboard'))
+ return presentationTools.has(k)&&mine(presentationTools.get(k))&&(k===1||k===4||allowed(k===6?'desktop':'whiteboard'))
  }
  const extraActions=[...menu.children].filter(b=>!b.hasAttribute('data-panel')&&!b.matches('strong:first-child'))
  function switchLanguage(lang){
@@ -2314,25 +2522,14 @@ const face='<circle cx="12" cy="12" r="10"/>'
  classMenu.replaceChildren()
  const item=(label,fn)=>button(label,()=>{hideMenus();fn()})
  const add=(label,fn)=>classMenu.append(item(label,fn))
- if(host){
- add(labels.layouts,()=>localView('layouts'))
- add(labels.access,()=>resourcesView('access'))
- }
  add(t('تنظیمات','Preferences'),nativePreferences)
  add(t('تنظیم بلندگو و میکروفون','Speaker & microphone setup'),()=>openDevices('audio',micArrow))
  add(theme.textContent,()=>theme.click())
  add(t('زبان · English','Language · فارسی'),()=>switchLanguage(en?'fa':'en'))
- if(!host){
- if(allowed('desktop')&&(!presenting||!mine('desktop')))add(mine('desktop')?names[6]:t('درخواست اشتراک صفحه','Request screen sharing'),toggleScreenShare)
- if(!presenting&&mine('documents'))add(names[1],pickFile)
- if(!presenting&&mine('board'))add(names[7],startBoard)
- for(const key of ['qa','note'])add(labels[key],()=>resourcesView(key))
- }
- add(labels.info,()=>resourcesView('info'))
  add(t('خروج از اتاق','Exit room'),()=>{if(confirm(t('فقط خودتان از اتاق خارج می‌شوید. ادامه می‌دهید؟','Leave the room without ending it for others?')))window.APP.conference.hangup()})
  const controls=controlsByIndex
  menu.replaceChildren()
- if(!editable()){
+ if(!host){
  menu.hidden=true
  for(const k of presentationTools.keys())if(canPresent(k)&&controls.has(k))menu.append(controls.get(k))
  if(presenting&&mine('documents'))menu.append(item(labels.links,()=>editWeb()))
@@ -2345,11 +2542,12 @@ const face='<circle cx="12" cy="12" r="10"/>'
  }
  const append=k=>{if(controls.has(k))menu.append(controls.get(k))}
  section(t('اشتراک‌گذاری','Share'),[...([6,1,7].map(k=>controls.get(k))),item(labels.links,()=>editWeb())])
- section(t('یادداشت‌ها','Notes'),[controls.get(4),item(labels.note,()=>resourcesView('note'))])
- append(0);append(2);append(3)
+ append(4)
+ append(0);append(2);append(9);append(3)
 
  append(8)
  menu.append(item(labels.qa,()=>resourcesView('qa')))
+ menu.append(item(labels.layouts,()=>localView('layouts')),item(labels.access,()=>resourcesView('access')),item(labels.info,()=>resourcesView('info')))
  if(!scope){append(5);menu.append(...extraActions)}else menu.append(item(t('تغییر تم','Switch theme'),()=>theme.click()))
  }
 
@@ -2589,6 +2787,61 @@ const face='<circle cx="12" cy="12" r="10"/>'
  }
  conf.on?.(levelEvent,onLevel)
  let prevRoster='',tiles=new Map()
+ const hostCameras=panels[9].children[1]
+ let cameraPlan={main:[],hosts:[],rev:0},dragCamera=''
+ function syncCameras(next){
+ if(next&&next.rev>cameraPlan.rev)cameraPlan=next
+ }
+ function sizeGrid(grid){
+ const n=grid.childElementCount,w=grid.clientWidth-16,h=grid.clientHeight-16
+ if(!n||w<=0||h<=0)return
+ let best=0,columns=1
+ for(let i=1;i<=n;i++){
+ const rows=Math.ceil(n/i)
+ const score=Math.min((w-8*(i-1))/i,(h-8*(rows-1))/rows*16/9)
+ if(score>best){columns=i;best=score}
+ }
+ grid.style.gridTemplateColumns='repeat('+columns+', minmax(0,1fr))'
+ grid.style.gridTemplateRows='repeat('+Math.ceil(n/columns)+', minmax(0,1fr))'
+ }
+ const cameraObserver=new ResizeObserver(entries=>entries.forEach(({target})=>sizeGrid(target)))
+ for(const grid of [cameras,hostCameras]){
+ grid.classList.add('meet-camera-grid');cameraObserver.observe(grid)
+ grid.ondragover=e=>{if(host&&dragCamera){e.preventDefault();e.dataTransfer.dropEffect='move'}}
+ grid.ondrop=async e=>{
+ if(!host||!dragCamera)return
+ e.preventDefault()
+ const target=e.target.closest('.meet-tile')?.dataset.endpoint
+ if(target===dragCamera)return
+ const ids=container=>Array.from(container.children,x=>x.dataset.endpoint).filter(x=>x!==dragCamera)
+ const main=ids(cameras),hosts=ids(hostCameras),order=grid===cameras?main:hosts
+ order.splice(target?order.indexOf(target):order.length,0,dragCamera)
+ try{syncCameras(await rpc('camera-order',{main,hosts}));refresh(store.getState())}
+ catch{notice(t('جابجایی دوربین ذخیره نشد','Camera order was not saved'))}
+ }
+ }
+ function arrangeCameras(){
+ for(const [grid,key,index] of [[cameras,'main',2],[hostCameras,'hosts',9]]){
+ const list=[...tiles.values()].filter(x=>x.group===key)
+ const order=cameraPlan[key]
+ const position=id=>order.includes(id)?order.indexOf(id):Number.MAX_SAFE_INTEGER
+ list.sort((a,b)=>position(a.id)-position(b.id)||a.id.localeCompare(b.id))
+ for(const [i,entry] of list.entries()){
+ if(grid.children[i]!==entry.tile){
+ grid.insertBefore(entry.tile,grid.children[i]||null)
+ entry.v.play().catch(()=>{})
+ }
+ }
+ sizeGrid(grid)
+ if(!list.length){clearTemporary(index);continue}
+ if(!list.some(x=>x.justStarted)||boxes[index])continue
+ const rect=index===9?[2,3,24,30]:[2,61,52,37]
+ if(editable()){
+ boxes[index]=slots()[index]||rect
+ panels[index].onpointerdown();place(index);save();publishLayout()
+ }else{temporaryPanels.set(index,rect);place(index)}
+ }
+ }
  function refresh(state){
  quietSounds()
  paintSignal()
@@ -2674,7 +2927,7 @@ const face='<circle cx="12" cy="12" r="10"/>'
  }
  paint()
  const current=new Set()
- let newCamera=false
+
  for(const p of all){
  if(p.local&&cfg.disableSelfView)continue
  const track=tracks.find(tr=>tr.mediaType==='video'&&(tr.videoType||tr.jitsiTrack?.getVideoType?.())!=='desktop'&&(tr.participantId===p.id||p.local&&tr.local)&&!tr.muted&&!tr.jitsiTrack?.isMuted?.())
@@ -2683,29 +2936,35 @@ const face='<circle cx="12" cy="12" r="10"/>'
  current.add(p.id)
  let entry=tiles.get(p.id)
  if(!entry){
- newCamera=true
+
  const tile=node('div','meet-tile'),v=node('video'),caption=node('bdi')
  v.autoplay=true;v.muted=true;v.playsInline=true
- tile.append(v,caption);cameras.append(tile)
+ tile.append(v,caption)
+ tile.ondragstart=e=>{
+ if(!host){e.preventDefault();return}
+ dragCamera=tile.dataset.endpoint
+ e.dataTransfer.setData('text/plain',dragCamera);e.dataTransfer.effectAllowed='move'
+ }
+ tile.ondragend=()=>{dragCamera=''}
  entry={v,caption,tile};tiles.set(p.id,entry)
  }
  const {v,caption,tile}=entry
+ const endpoint=p.local?conf.myUserId?.()||p.id:p.id
+ const group=cameraPlan.hosts.includes(endpoint)?'hosts':cameraPlan.main.includes(endpoint)?'main':role(p)===0?'hosts':'main'
+ entry.justStarted=entry.group!==group
+ entry.id=tile.dataset.endpoint=endpoint
+ entry.group=group
+ if(tile.draggable!==host)tile.draggable=host
  if(v.srcObject!==source){v.srcObject=source;v.play().catch(()=>{})}
  if(caption.textContent!==who(p))caption.textContent=who(p)
  tile.classList.toggle('speaking',!!p.dominantSpeaker)
  }
  for(const [key,item] of tiles)if(!current.has(key)){item.v.srcObject=null;item.tile.remove();tiles.delete(key)}
- if(editable()&&newCamera&&!boxes[2]){
- const w=Math.min(42,Math.max(20,286/(desk.clientWidth||1100)*100))
- const h=Math.min(48,Math.max(22,(desk.clientWidth*w/160+58)/(desk.clientHeight||700)*100))
- boxes[2]=[1,99-h,w,h]
- panels[2].onpointerdown()
- place(2);save();publishLayout()
- }
+ arrangeCameras()
  }
  return {refresh,destroy(){
  document.removeEventListener('pointerdown',dismissUtility)
- clearInterval(boardClock);panLayer.remove()
+ clearTimeout(noteTimer);cameraObserver.disconnect();clearInterval(boardClock);panLayer.remove()
  routeAlerts(0)
  document.removeEventListener('fullscreenchange',paintFull)
  for(const [event,fn] of listeners)conf.off?.(event,fn)

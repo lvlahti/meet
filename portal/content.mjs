@@ -1,4 +1,4 @@
-import {copyFileSync,readFileSync,mkdirSync,existsSync,appendFileSync,rmSync,createReadStream,renameSync,lstatSync,readdirSync} from 'node:fs'
+import {writeFileSync,chmodSync,copyFileSync,readFileSync,mkdirSync,existsSync,appendFileSync,rmSync,createReadStream,renameSync,lstatSync,readdirSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {randomBytes} from 'node:crypto'
@@ -17,8 +17,20 @@ const docs='pdf doc docx ppt pptx pps ppsx xls xlsx odt odp ods rtf txt csv'.spl
 const key=()=>randomBytes(24).toString('hex')
 const fail=status=>{throw Object.assign(Error(),{status})}
 const polls=new Map()
-const capabilities=['audio','video','desktop','documents','board']
+const capabilities=['audio','video','desktop','documents','board','notes']
 const layouts=new Map()
+const flags=process.env.MEET_CHAT_FLAGS
+function setChatGate(room,locked){
+ if(!flags||!/^[a-f0-9]{48}$/.test(room))return
+ const flag=join(flags,room+'.locked')
+ if(!locked){rmSync(flag,{force:true});return}
+ writeFileSync(flag,'1')
+ chmodSync(flag,0o644)
+}
+// Session locks expire when the portal restarts.
+if(flags)for(const entry of readdirSync(flags)){
+ if(/^[a-f0-9]{48}\.locked$/.test(entry))setChatGate(entry.slice(0,48),false)
+}
 const resources=new Map(),library=new Map()
 let db,vault
 export function initStorage(database,path){
@@ -26,6 +38,8 @@ export function initStorage(database,path){
  db.exec(`CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY,room TEXT,owner TEXT,bytes INTEGER,data TEXT);
  CREATE INDEX IF NOT EXISTS assets_owner ON assets(owner);
  CREATE INDEX IF NOT EXISTS assets_room ON assets(room);
+ CREATE TABLE IF NOT EXISTS room_layouts(room TEXT,mode INTEGER,title TEXT,data TEXT,PRIMARY KEY(room,mode));
+ CREATE TABLE IF NOT EXISTS room_notes(room TEXT PRIMARY KEY,data TEXT);
  CREATE TABLE IF NOT EXISTS workspace(room TEXT PRIMARY KEY,layout TEXT,asset TEXT)`)
  if(existsSync(vault))for(const k of readdirSync(vault)){
   if(/^[a-f0-9]{48}$/.test(k)&&!db.prepare('SELECT 1 FROM assets WHERE id=?').get(k))discard(k)
@@ -78,9 +92,11 @@ function selectAsset(id,item,token){
 }
 export function purgeRoom(id){
  const list=assets(id)
+ db.prepare('DELETE FROM room_layouts WHERE room=?').run(id)
+ db.prepare('DELETE FROM room_notes WHERE room=?').run(id)
  db.prepare('DELETE FROM workspace WHERE room=?').run(id)
  db.prepare('DELETE FROM assets WHERE room=?').run(id)
- layouts.delete(id);clear(active,id);clear(pending,id)
+ setChatGate(id,false);resources.delete(id);layouts.delete(id);clear(active,id);clear(pending,id)
  for(const item of list)discard(item.key)
 }
 export function entryLocked(room){
@@ -153,7 +169,7 @@ function clear(map,id){
 setInterval(()=>{
  for(const [id,v] of resources){
   if(v.voice&&Date.now()-v.voice.at>1800)delete v.voice
-  if(v.until<Date.now())resources.delete(id)
+  if(v.until<Date.now()){if(v.chat?.locked)setChatGate(id,false);resources.delete(id)}
  }
  for(const [k,f] of library)if(f.until<Date.now())clear(library,k)
  for(const [id,l] of layouts)if(l.until<Date.now())layouts.delete(id)
@@ -177,7 +193,8 @@ export async function content(req,res,read,send,management){
  const base=g.room,scope=req.headers['x-meet-group']||''
  let lobby=resources.get(base)
  if(!lobby||lobby.version!==g.version||lobby.until<Date.now()){
- lobby={version:g.version,until:g.until,links:[],questions:[],team:[],note:'',title:r.name,locked:false}
+ if(lobby?.chat?.locked)setChatGate(base,false)
+ lobby={version:g.version,until:g.until,links:[],questions:[],team:[],title:r.name,locked:false}
  resources.set(base,lobby)
  }
  lobby.until=Math.max(lobby.until,g.until)
@@ -237,15 +254,64 @@ export async function content(req,res,read,send,management){
  const canShare=g.write||!!scope
  let space=resources.get(id)
  if(!space||space.version!==g.version||space.until<Date.now()){
-  space={version:g.version,until:g.until,links:[],questions:[],team:[],note:'',title:r.name,locked:false}
+  space={version:g.version,until:g.until,links:[],questions:[],team:[],title:r.name,locked:false}
   resources.set(id,space)
  }
  space.until=Math.max(space.until,g.until)
+ if(!scope&&space.memo===undefined)space.memo=JSON.parse(db.prepare('SELECT data FROM room_notes WHERE room=?').get(id)?.data||'null')
+ if(cmd==='chat-set'){
+  if(!g.host)fail(403)
+  const chat=space.chat??={rev:0}
+  if(args.clear===true)chat.cleared=Date.now()
+  else if(typeof args.locked==='boolean'){setChatGate(id,args.locked);chat.locked=args.locked}
+  else fail(400)
+  chat.rev++
+  return send(chat)
+ }
+ if(cmd==='chat-check')return send(space.chat||{})
+ if(cmd==='camera-order'){
+  if(!g.host)fail(403)
+  const {main,hosts}=args
+  if(!Array.isArray(main)||!Array.isArray(hosts))fail(400)
+  const ids=[...main,...hosts]
+  if(ids.length>500||new Set(ids).size!==ids.length||ids.some(x=>typeof x!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(x)))fail(400)
+  return send(space.cameras={main,hosts,rev:(space.cameras?.rev||0)+1})
+ }
+ if(cmd==='note-write'||cmd==='note-open'){
+  if(!scope&&!g.rights.notes)fail(403)
+  if(cmd==='note-open'){space.noteOpen=Date.now();return send({})}
+  const {runs,rev}=args
+  if(!Array.isArray(runs)||runs.length>800||JSON.stringify(runs).length>60000)fail(400)
+  if(rev!==(space.memo?.rev||0))fail(409)
+  const safe=runs.map(({text,b,i,u,color,font,url})=>{
+   if(typeof text!=='string'||text.length>16000)fail(400)
+   return {text,b:!!b,i:!!i,u:!!u,color:typeof color==='string'&&/^#[a-f0-9]{6}$/i.test(color)?color:'',
+    font:['MeetUI','Arial','Tahoma','Georgia','monospace'].includes(font)?font:'MeetUI',url:url?safeLink(url):''}
+  })
+  const memo={runs:safe,rev:rev+1}
+  if(!scope)db.prepare('INSERT OR REPLACE INTO room_notes VALUES(?,?)').run(id,JSON.stringify(memo))
+  space.memo=memo
+  return send(memo)
+ }
+ if(cmd==='layout-list'||cmd==='layout-add'){
+  if(!g.host||scope)fail(403)
+  if(cmd==='layout-add'){
+   const title=textField(args.title,64)
+   const mode=db.prepare('SELECT coalesce(max(mode),4)+1 n FROM room_layouts WHERE room=? AND mode>=5').get(id).n
+   if(mode>=105||db.prepare('SELECT 1 FROM room_layouts WHERE room=? AND title=? COLLATE NOCASE').get(id,title))fail(409)
+   const blank={mode,title,boxes:Array(10).fill(null),order:Array(10).fill(2)}
+   db.prepare('INSERT INTO room_layouts VALUES(?,?,?,?)').run(id,mode,title,JSON.stringify(blank))
+   return send(blank)
+  }
+  return send(db.prepare('SELECT data FROM room_layouts WHERE room=? ORDER BY mode').all(id).map(x=>JSON.parse(x.data)))
+ }
+
  const files=()=>[...library.values()].filter(f=>f.room===id&&f.version===g.version&&f.until>Date.now())
  if(cmd==='ending-read')return send(g.ending||null)
  if(cmd==='ending'){
   if(!g.host)fail(403)
   const ending=args.cancel?null:{message:textField(args.message),url:args.url?safeLink(args.url):''}
+  if(ending&&lobby.chat?.locked){setChatGate(base,false);lobby.chat.locked=false;lobby.chat.rev++}
   if(ending&&active.get(base)?.stored){
    const file=active.get(base)
    file.playing=false;file.time=0;file.free=false
@@ -279,8 +345,7 @@ export async function content(req,res,read,send,management){
    if(list.length>100)list.shift()
   }else if(op){
    if(!canShare)fail(403)
-   if(op==='note')space.note=args.text===''?'':textField(args.text,5000)
-   else if(op==='link'){
+   if(op==='link'){
     if(space.links.length>=40)fail(409)
     space.links.push({id:key(),url:safeLink(args.url),text:textField(args.text,160)})
    }else if(op==='unlink')space.links=space.links.filter(x=>x.id!==args.id)
@@ -290,7 +355,7 @@ export async function content(req,res,read,send,management){
     q.answer=textField(args.text)
    }else fail(400)
   }
-  return send({title:space.title,slug:(r.owner?r.owner+'/':'')+(r.slug||base),locked:space.locked,note:space.note,links:space.links,questions:space.questions,
+  return send({title:space.title,slug:(r.owner?r.owner+'/':'')+(r.slug||base),locked:space.locked,links:space.links,questions:space.questions,
    team:g.write?space.team:[],files:files().map(x=>({key:x.key,name:x.name,size:x.size,mine:x.owner===token}))})
  }
  if(cmd==='web-panel'){
@@ -327,11 +392,21 @@ export async function content(req,res,read,send,management){
  if(cmd==='layout'){
   if(!g.host&&!scope)fail(403)
   const {mode,boxes,order}=args
-  if(!Number.isInteger(mode)||mode<0||mode>4||!Array.isArray(boxes)||boxes.length!==9||
+  if(!Number.isInteger(mode)||mode<0||mode>104||!Array.isArray(boxes)||![9,10].includes(boxes.length)||
    !boxes.every(b=>b===null||Array.isArray(b)&&b.length===4&&b.every(v=>Number.isFinite(v)&&v>=-0.001&&v<=100.001)&&b[2]>0&&b[3]>0&&b[0]+b[2]<=100.01&&b[1]+b[3]<=100.01)||
-   !Array.isArray(order)||order.length!==9||!order.every(n=>Number.isInteger(n)&&n>=0&&n<=160))fail(400)
-  const layout={mode,boxes,order,rev:(layouts.get(id)?.rev||0)+1,version:g.version,until:g.until}
-  if(!scope)db.prepare('INSERT INTO workspace(room,layout) VALUES(?,?) ON CONFLICT(room) DO UPDATE SET layout=excluded.layout').run(id,JSON.stringify({mode,boxes,order,rev:layout.rev}))
+   !Array.isArray(order)||order.length!==boxes.length||!order.every(n=>Number.isInteger(n)&&n>=0&&n<=160))fail(400)
+  const title=mode>=5?db.prepare('SELECT title FROM room_layouts WHERE room=? AND mode=?').get(id,mode)?.title:''
+  if(mode>=5&&!title)fail(400)
+  const layout={mode,title,boxes,order,rev:(layouts.get(id)?.rev||0)+1,version:g.version,until:g.until}
+  if(!scope){
+   const snapshot=JSON.stringify({mode,title,boxes,order,rev:layout.rev})
+   db.exec('BEGIN')
+   try{
+    db.prepare('INSERT INTO workspace(room,layout) VALUES(?,?) ON CONFLICT(room) DO UPDATE SET layout=excluded.layout').run(id,snapshot)
+    db.prepare('INSERT OR REPLACE INTO room_layouts VALUES(?,?,?,?)').run(id,mode,title,snapshot)
+    db.exec('COMMIT')
+   }catch(error){db.exec('ROLLBACK');throw error}
+  }
   layouts.set(id,layout)
   return send({rev:layout.rev})
  }
@@ -383,9 +458,9 @@ export async function content(req,res,read,send,management){
    if(!(g.screenUntil>Date.now()))g.screenUntil=Date.now()+120000
   }
   const members={},layout=layouts.get(id)
-  for(const x of peers)members[x.member]={originalHost:x.originalHost,role:x.host?'host':x.write?'presenter':'participant',rights:scope?{...x.rights,desktop:true,board:true,documents:true,audio:true,video:true}:x.rights,endpoint:x.endpoint,
+  for(const x of peers)members[x.member]={originalHost:x.originalHost,role:x.host?'host':x.write?'presenter':'participant',rights:scope?{...x.rights,desktop:true,board:true,notes:true,documents:true,audio:true,video:true}:x.rights,endpoint:x.endpoint,
    reaction:x.reaction||'',requestName:g.host&&x.screenUntil>Date.now()?x.name:undefined,screenRequested:(x===g||g.host)&&x.screenUntil>Date.now()}
-  return send({panels:space.panels||[],self:g.member,members,title:space.title,locked:[...policy.locked],layout:layout&&(!scope||layout.version===g.version&&layout.until>Date.now())?layout:null,boardRequest:g.host?Math.max(0,...peers.map(x=>x.boardRequest||0)):0})
+  return send({memo:space.memo,chat:space.chat,cameras:space.cameras,noteOpen:space.noteOpen,panels:space.panels||[],self:g.member,members,title:space.title,locked:[...policy.locked],layout:layout&&(!scope||layout.version===g.version&&layout.until>Date.now())?layout:null,boardRequest:g.host?Math.max(0,...peers.map(x=>x.boardRequest||0)):0})
  }
  if(cmd.startsWith('poll-'))return send(survey(cmd,scope?{...g,room:id,write:true}:g,token,args))
  if(!scope&&cmd==='status'&&active.get(id)?.until<Date.now())clear(active,id)

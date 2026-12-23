@@ -504,3 +504,29 @@ html:lang(en).meet-session #videoconference_page:not(.meet-live)::before{content
 
 .meet-room .meet-modal-body .meet-saved-file{display:flex;gap:12px;justify-content:space-between;align-items:center;text-align:start;padding:12px;background:var(--hover);border-radius:8px;overflow-wrap:anywhere}
 .meet-room .meet-saved-file small{color:var(--accent);flex:none}
+
+.meet-room .meet-panel .meet-camera-grid{display:grid;gap:8px;padding:8px;min-width:0;overflow:hidden}
+.meet-camera-grid .meet-tile{aspect-ratio:auto;min-width:0;min-height:0}
+.meet-camera-grid .meet-tile video{object-fit:contain;pointer-events:none}
+.meet-camera-grid .meet-tile[draggable=true]{cursor:grab}
+.meet-camera-grid .meet-tile[draggable=true] bdi{pointer-events:none}
+.meet-room .meet-chat-options{inset:38px auto auto 6px;z-index:9;max-height:calc(100% - 45px);width:min(235px,96%);min-width:0;gap:5px}
+.meet-room[dir=ltr] .meet-chat-options{left:auto;right:6px}
+.meet-chat-options span{padding-inline:10px}
+.meet-room .meet-chat-options select{color:#111;width:100%}
+.meet-room .meet-panel .meet-notepad{display:flex;flex-direction:column;overflow:hidden}
+.meet-note-tools{display:flex;align-items:center;flex-wrap:wrap;padding:4px 8px;border-bottom:1px solid var(--line);direction:ltr}
+.meet-note-tools button[data-command=bold],.meet-room .meet-note b{font-weight:700!important}
+.meet-note-tools button[data-command=italic],.meet-room .meet-note i{font-style:italic!important}
+.meet-note-tools button[data-command=underline],.meet-note u,.meet-note a{text-decoration:underline}
+.meet-note-tools input[type=color]{width:34px;height:30px;padding:2px}
+.meet-room .meet-note{flex:1;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;line-height:1.9!important;outline:none;user-select:text}
+.meet-room .meet-note *{font:inherit!important;color:inherit}
+.meet-room .meet-note font[face=Arial]{font-family:Arial!important}
+.meet-room .meet-note font[face=Tahoma]{font-family:Tahoma!important}
+.meet-room .meet-note font[face=Georgia]{font-family:Georgia!important}
+.meet-room .meet-note font[face=monospace]{font-family:monospace!important}
+.meet-room .meet-note font[face=MeetUI]{font-family:MeetUI!important}
+.meet-room .meet-note font[color]{color:var(--memo-ink,inherit)}
+.meet-room .meet-note a{color:var(--accent);cursor:pointer}
+.meet-room .meet-notepad>small{padding:2px 8px}

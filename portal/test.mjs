@@ -2,13 +2,13 @@ import {DatabaseSync} from 'node:sqlite'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 import assert from 'node:assert/strict'
-import {mkdtempSync,rmSync,unlinkSync,rmdirSync,writeFileSync} from 'node:fs'
+import {existsSync,mkdtempSync,rmSync,unlinkSync,rmdirSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 const dir=mkdtempSync(join(tmpdir(),'meet-')),DB=join(dir,'test.sqlite'),origin='http://localhost:3186',password='test-credentials-123'
 let child,cookie=''
 async function start(){
- child=spawn(process.execPath,['server.mjs'],{env:{...process.env,MEET_EXCHANGE:dir,DB,ORIGIN:origin,BIND:'127.0.0.1',ADMIN_PASSWORD:password,JWT_APP_ID:'meet',JWT_APP_SECRET:'x'.repeat(48),JITSI_DOMAIN:'example.org'},stdio:['ignore','pipe','inherit']})
+ child=spawn(process.execPath,['server.mjs'],{env:{...process.env,MEET_CHAT_FLAGS:dir,MEET_EXCHANGE:dir,DB,ORIGIN:origin,BIND:'127.0.0.1',ADMIN_PASSWORD:password,JWT_APP_ID:'meet',JWT_APP_SECRET:'x'.repeat(48),JITSI_DOMAIN:'example.org'},stdio:['ignore','pipe','inherit']})
  await once(child.stdout,'data')
 }
 async function stop(){const end=once(child,'exit');child.kill();await end}
@@ -97,7 +97,7 @@ try{
  await share('invalid','status',{},{},403)
  const {self,members}=await share(participant.access,'rights')
  assert.equal(self,JSON.parse(Buffer.from(participant.video.jwt.split('.')[1],'base64url')).context.user.id)
- assert.deepEqual(Object.values(members[self].rights),Array(5).fill(false))
+ assert.deepEqual(Object.values(members[self].rights),Array(6).fill(false))
  const groupHeaders={'x-meet-group':'team-a'}
  const rooms=[{id:'team-a',members:[self]},{id:'team-b',members:[]}]
  const link={op:'add',url:'https://example.org/file.mp4'}
@@ -167,6 +167,35 @@ try{
  await share(participant.access,'layout',layout,{},403)
  await share(teacher.access,'layout',{...layout,boxes:[[0,0,101,100]]},{},400)
  await share(teacher.access,'layout',layout)
+ await share(participant.access,'layout-add',{title:'Group'},{},403)
+ const custom=await share(teacher.access,'layout-add',{title:'گفتگو'})
+ assert.equal(custom.mode,5)
+ assert.deepEqual(custom.boxes,Array(10).fill(null))
+ await share(teacher.access,'layout-add',{title:'گفتگو'},{},409)
+ custom.boxes[9]=[5,5,25,25]
+ await share(teacher.access,'layout',custom)
+ assert.deepEqual((await share(teacher.access,'layout-list')).find(x=>x.mode===5).boxes,custom.boxes)
+ await share(teacher.access,'layout',layout)
+ await share(participant.access,'chat-set',{locked:true},{},403)
+ await share(teacher.access,'chat-set',{locked:true})
+ assert.equal((await share(participant.access,'chat-check')).locked,true)
+ assert.equal(existsSync(join(dir,sample.id+'.locked')),true)
+ assert.ok((await share(teacher.access,'chat-set',{clear:true})).cleared)
+ await share(teacher.access,'chat-set',{locked:false})
+ assert.equal(existsSync(join(dir,sample.id+'.locked')),false)
+ const order={hosts:['c'],main:['b','a']}
+ await share(participant.access,'camera-order',order,{},403)
+ await share(teacher.access,'camera-order',order)
+ assert.deepEqual((await share(participant.access,'rights')).cameras.main,order.main)
+ await share(teacher.access,'camera-order',{hosts:['a'],main:['a']},{},400)
+ const memo={rev:0,runs:[{text:'یادداشت',url:'https://example.org/',font:'Tahoma',color:'#123456',b:true,i:true,u:true}]}
+ await share(participant.access,'note-write',memo,{},403)
+ await share(teacher.access,'note-write',{rev:0,runs:[{text:'unsafe',url:'javascript:void(0)'}]},{},400)
+ await share(teacher.access,'rights-set',{targets:[self],permission:'notes',enabled:true})
+ await share(participant.access,'note-write',memo)
+ assert.deepEqual((await share(teacher.access,'rights')).memo.runs,memo.runs)
+ await share(teacher.access,'note-write',memo,{},409)
+ await share(teacher.access,'rights-set',{targets:[self],permission:'notes',enabled:false})
  assert.deepEqual((await share(participant.access,'rights')).layout.boxes,layout.boxes)
  const request=await share(participant.access,'screen-request')
  assert.equal(request.members[self].screenRequested,true)
@@ -193,7 +222,7 @@ try{
  await share(teacher.access,'rights-set',{...change,enabled:false})
  await share(participant.access,'start',{name:'a.pdf',size:1},{},403)
  const promoted=await share(teacher.access,'rights-set',{...change,permission:'presenter'})
- assert.deepEqual(Object.values(promoted.members[self].rights),Array(5).fill(true))
+ assert.deepEqual(Object.values(promoted.members[self].rights),Array(6).fill(true))
  await share(participant.access,'board-request')
  await share(teacher.access,'rights-set',{...change,permission:'presenter',enabled:false})
  const prompt={question:'رنگ؟',options:['آبی','قرمز'],kind:'single'}
@@ -334,6 +363,10 @@ try{
  await share('','finish',{},mh)
  assert.equal((await post('list',{profile:true})).bytes,4)
  const sessionHost=await post('join',{manager:true,id:created.id})
+ const named=await share(sessionHost.access,'layout-add',{title:'Second view'})
+ named.boxes[4]=[10,10,40,40]
+ await share(sessionHost.access,'layout',named)
+ await share(sessionHost.access,'note-write',memo)
  await share(sessionHost.access,'layout',layout)
  await share(sessionHost.access,'asset-open',fileData)
  await share(sessionHost.access,'ending',{message:'End'})
@@ -346,6 +379,9 @@ try{
  await post('login',{password})
  const again=await post('join',{manager:true,manage,id:created.id})
  assert.deepEqual((await share(again.access,'rights')).layout.boxes,layout.boxes)
+ assert.deepEqual((await share(again.access,'rights')).memo.runs,memo.runs)
+ const savedLayouts=await share(again.access,'layout-list')
+ assert.deepEqual(savedLayouts.find(x=>x.title==='Second view').boxes,named.boxes)
  assert.equal((await share(again.access,'status')).key,fileData.key)
  assert.equal(await share(again.access,'view',fileData),'test')
  await share(again.access,'stop',fileData)

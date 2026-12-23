@@ -15,6 +15,7 @@ rights.audio|میکروفون|Microphone
 rights.video|دوربین|Camera
 rights.desktop|اشتراک صفحه|Screen sharing
 rights.documents|بارگذاری اسناد|Document uploads
+rights.notes|ویرایش یادداشت|Edit notes
 rights.board|نوشتن روی وایت‌برد|Whiteboard editing
 prejoin|بررسی تجهیزات قبل از ورود|Prejoin screen
 requireDisplayName|نام نمایشی اجباری|Require a display name

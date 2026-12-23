@@ -72,6 +72,11 @@ if ! grep -q '^XMPP_MUC_MODULES=.*meet_capacity' "$D/jitsi.env"; then
   echo 'XMPP_MUC_MODULES=token_affiliation,meet_capacity' >> "$D/jitsi.env"
  fi
 fi
+install -d -m 755 -o 1000 -g 1000 "$D/cfg/prosody/prosody-plugins-custom/chat"
+install -m 644 mod_meet_chat.lua "$D/cfg/prosody/prosody-plugins-custom/mod_meet_chat.lua"
+if ! grep -q '^XMPP_MUC_MODULES=.*meet_chat' "$D/jitsi.env"; then
+ sed -i '/^XMPP_MUC_MODULES=/s/$/,meet_chat/' "$D/jitsi.env"
+fi
 dc config -q
 docker build -f Dockerfile.jitsi -t lvlahti/meet-web:11509-2 .
 dc up -d
