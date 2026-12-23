@@ -39,6 +39,8 @@ export function initStorage(database,path){
  CREATE INDEX IF NOT EXISTS assets_owner ON assets(owner);
  CREATE INDEX IF NOT EXISTS assets_room ON assets(room);
  CREATE TABLE IF NOT EXISTS room_layouts(room TEXT,mode INTEGER,title TEXT,data TEXT,PRIMARY KEY(room,mode));
+ CREATE TABLE IF NOT EXISTS room_chat(seq INTEGER PRIMARY KEY AUTOINCREMENT,room TEXT,member TEXT,msgid TEXT,name TEXT,body TEXT,color TEXT,at INTEGER,UNIQUE(room,member,msgid));
+ CREATE INDEX IF NOT EXISTS chat_page ON room_chat(room,seq);
  CREATE TABLE IF NOT EXISTS room_notes(room TEXT PRIMARY KEY,data TEXT);
  CREATE TABLE IF NOT EXISTS workspace(room TEXT PRIMARY KEY,layout TEXT,asset TEXT)`)
  if(existsSync(vault))for(const k of readdirSync(vault)){
@@ -93,6 +95,7 @@ function selectAsset(id,item,token){
 export function purgeRoom(id){
  const list=assets(id)
  db.prepare('DELETE FROM room_layouts WHERE room=?').run(id)
+ db.prepare('DELETE FROM room_chat WHERE room=?').run(id)
  db.prepare('DELETE FROM room_notes WHERE room=?').run(id)
  db.prepare('DELETE FROM workspace WHERE room=?').run(id)
  db.prepare('DELETE FROM assets WHERE room=?').run(id)
@@ -119,7 +122,8 @@ export function grant(room,role,config={},member=key(),name=''){
  const defaults=Object.fromEntries(capabilities.map(k=>[k,config['rights.'+k]===true]))
  const rights=Object.fromEntries(capabilities.map(k=>[k,role!=='participant'||defaults[k]]))
  const token=key()
- grants.set(token,{member,name,defaults,rights,originalHost:role==='host',room:room.id,version:room.version,polls:!config.disablePolls,write:['host','presenter'].includes(role),host:role==='host',until:Date.now()+3600000})
+ const chatMax=db.prepare("SELECT max(seq) AS last FROM room_chat WHERE room=?").get(room.id).last||0
+ grants.set(token,{member,name,chatMax,chatEnabled:!config.disableChat,defaults,rights,originalHost:role==='host',room:room.id,version:room.version,polls:!config.disablePolls,write:['host','presenter'].includes(role),host:role==='host',until:Date.now()+3600000})
  return token
 }
 function survey(cmd,g,token,args){
@@ -259,10 +263,38 @@ export async function content(req,res,read,send,management){
  }
  space.until=Math.max(space.until,g.until)
  if(!scope&&space.memo===undefined)space.memo=JSON.parse(db.prepare('SELECT data FROM room_notes WHERE room=?').get(id)?.data||'null')
+ if(['chat-post','chat-history','chat-export'].includes(cmd)){
+  if(scope||!g.chatEnabled)fail(403)
+  if(cmd==='chat-post'){
+   if(space.chat?.locked||args.cleared!==(space.chat?.cleared||0))fail(403)
+   if(args.privateMessage||args.recipientId||typeof args.body!=='string'||!args.body.trim()||args.body.length>10000||
+    typeof args.msgid!=='string'||!/^[\w-]{1,100}$/.test(args.msgid)||!/^#[a-f0-9]{6}$/i.test(args.color))fail(400)
+   db.prepare('INSERT INTO room_chat(room,member,msgid,name,body,color,at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(room,member,msgid) DO NOTHING')
+    .run(id,g.member,args.msgid,g.name,args.body,args.color,Date.now())
+   return send({})
+  }
+  if(cmd==='chat-history'){
+   const max=Number.isSafeInteger(args.before)?Math.min(g.chatMax,args.before-1):g.chatMax
+   const rows=db.prepare('SELECT seq,name,body,color,at FROM room_chat WHERE room=? AND seq<=? ORDER BY seq DESC LIMIT 101').all(id,max)
+   return send({more:rows.length>100,rows:rows.slice(0,100).reverse()})
+  }
+  if(!g.host)fail(403)
+  res.setHeader('Content-Type','text/plain; charset=utf-8')
+  res.setHeader('Content-Disposition','attachment; filename="chat.txt"')
+  res.setHeader('Cache-Control','no-store')
+  res.write('\uFEFF')
+  for(const row of db.prepare('SELECT at,name,body FROM room_chat WHERE room=? ORDER BY seq').iterate(id)){
+   res.write('['+new Date(row.at).toISOString()+'] '+row.name+'\r\n'+row.body+'\r\n\r\n')
+  }
+  return res.end()
+ }
  if(cmd==='chat-set'){
   if(!g.host)fail(403)
   const chat=space.chat??={rev:0}
-  if(args.clear===true)chat.cleared=Date.now()
+  if(args.clear===true){
+   if(!scope)db.prepare('DELETE FROM room_chat WHERE room=?').run(id)
+   chat.cleared=Date.now()
+  }
   else if(typeof args.locked==='boolean'){setChatGate(id,args.locked);chat.locked=args.locked}
   else fail(400)
   chat.rev++

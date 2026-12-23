@@ -530,3 +530,5 @@ html:lang(en).meet-session #videoconference_page:not(.meet-live)::before{content
 .meet-room .meet-note font[color]{color:var(--memo-ink,inherit)}
 .meet-room .meet-note a{color:var(--accent);cursor:pointer}
 .meet-room .meet-notepad>small{padding:2px 8px}
+
+.meet-room .meet-reaction-count{min-width:2ch;padding-left:9px;text-align:left;direction:ltr;font-variant-numeric:tabular-nums;font-size:14px;color:inherit}

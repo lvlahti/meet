@@ -685,7 +685,7 @@ for(const dir of ['','n','s','e','w','nw','ne','sw','se']){
  const res=await fetch('/info',{method:'POST',headers:{'Content-Type':args instanceof Blob?'application/octet-stream':'application/json',...(scope?{'X-Meet-Group':scope}:{}),'X-Meet-Action':action,'X-Meet-Access':ticket.access,...headers},
  body:args instanceof Blob?args:JSON.stringify(args)})
  if(!res.ok)throw Object.assign(Error(res.status===507?t('فضای ذخیره‌سازی حساب کافی نیست.','Storage quota exceeded'):res.status===403?t('دسترسی ارائه پایان یافته یا مجاز نیست','Presentation access expired or denied'):res.status===422?t('تبدیل سند ممکن نشد. فایل بدون رمز تا ۲۰۰ صفحه انتخاب کنید.','Choose an unprotected file up to 200 pages'):t('نمایش محتوا ممکن نشد','Content unavailable')),{status:res.status})
- return action==='view'||action==='download'?res.blob():res.json()
+ return action==='view'||action==='download'||action==='chat-export'?res.blob():res.json()
  }
  function release(){
  drawing=null;clearTimeout(scrollTimer);localScrollUntil=0;pages.hidden=true;paper.replaceChildren();marksKey=''
@@ -1405,6 +1405,7 @@ const groupForm=node('form','meet-group-form'),groupInput=node('input'),groupLis
  const i=pendingColors.findIndex(p=>p.message===m.message&&p.to===(m.privateMessage?m.recipientId:''))
  const chosen=i<0?colors.value:pendingColors.splice(i,1)[0].color
  messageColors.set(m,chosen)
+ if(i>=0&&archiveEnabled&&!m.privateMessage&&!m.recipientId)archivePublic(m.message,chosen)
  if(i>=0&&m.messageId&&(!m.privateMessage||m.recipientId)){
  try{
  const result=conf.sendEndpointMessage?.(m.privateMessage?m.recipientId:'',{type:'meet.chat.color',id:m.messageId,color:chosen})
@@ -1439,9 +1440,43 @@ const groupForm=node('form','meet-group-form'),groupInput=node('input'),groupLis
  const chatMenu=node('div','meet-menu meet-chat-options'),chatHeader=panels[3].firstChild
  let chatRule={},chatBusy=false
  const hiddenMessages=new WeakSet()
+ const archiveEnabled=!!ticket.access&&!scope&&!blocked(3)
+ let historyRows=[],historyMore=false,historyStarted=false,historyBusy=false,historyEpoch=0
+ async function loadHistory(){
+ if(!archiveEnabled||historyBusy)return
+ historyStarted=historyBusy=true
+ const epoch=historyEpoch
+ try{
+ const page=await rpc('chat-history',{before:historyRows[0]?.seq})
+ if(disposed||epoch!==historyEpoch)return
+ const older=historyRows.length>0,top=stream.scrollTop,height=stream.scrollHeight
+ historyRows=page.rows.concat(historyRows);historyMore=page.more
+ paint(true)
+ if(!thread&&older)stream.scrollTop=top+stream.scrollHeight-height
+ }catch{historyMore=true;paint(true)}
+ finally{historyBusy=false}
+ }
+ async function archivePublic(body,color){
+ const data={body,color,msgid:crypto.randomUUID(),cleared:chatRule.cleared||0}
+ try{await rpc('chat-post',data)}
+ catch{
+ if(disposed||data.cleared!==(chatRule.cleared||0))return
+ try{await rpc('chat-post',data)}
+ catch{notice(t('پیام در تاریخچه ذخیره نشد','Message could not be archived'))}
+ }
+ }
+ async function exportChat(){
+ chatMenu.hidden=true
+ try{
+ const blob=await rpc('chat-export'),a=node('a')
+ a.href=URL.createObjectURL(blob);a.download='chat-'+new Date().toISOString().slice(0,10)+'.txt'
+ a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+ }catch{notice(t('دریافت تاریخچه انجام نشد','Chat export failed'))}
+ }
  function syncChat(rule){
  if(!rule||(chatRule.rev||0)>=rule.rev)return
  if(rule.cleared&&rule.cleared!==chatRule.cleared){
+ historyEpoch++;historyRows=[];historyMore=false
  for(const m of store.getState()['features/chat']?.messages||[]){
  if(!m.timestamp||Number(m.timestamp)<=rule.cleared){
  hiddenMessages.add(m)
@@ -1455,7 +1490,7 @@ const groupForm=node('form','meet-group-form'),groupInput=node('input'),groupLis
  }
  async function moderate(change){
  if(!host||chatBusy)return
- if(change.clear&&!confirm(t('همهٔ پیام‌های عمومی و خصوصی از نمای گفت‌وگوی همه پاک شوند؟','Clear public and private messages from everyone’s chat view?')))return
+ if(change.clear&&!confirm(t('تاریخچهٔ عمومی حذف شود و پیام‌های عمومی و خصوصی از نمای همه پاک شوند؟','Delete the public archive and clear public and private messages from everyone’s chat view?')))return
  chatBusy=true
  try{syncChat(await rpc('chat-set',change))}
  catch{notice(t('تغییر گفت‌وگو انجام نشد','Chat update failed'))}
@@ -1467,6 +1502,10 @@ const groupForm=node('form','meet-group-form'),groupInput=node('input'),groupLis
  chatMenu.replaceChildren(node('span','',t('رنگ پیام من','My message color')),colors)
  if(host)chatMenu.append(button(chatRule.locked?t('باز کردن گفت‌وگو','Unfreeze chat'):t('قفل گفت‌وگو','Freeze chat'),()=>moderate({locked:!chatRule.locked})),
  button(t('پاک کردن همهٔ پیام‌ها','Clear all messages'),()=>moderate({clear:true})))
+ if(archiveEnabled){
+ if(host)chatMenu.append(button(t('خروجی گفت‌وگوی عمومی (TXT)','Export public chat (TXT)'),exportChat))
+ chatMenu.append(node('small','',t('پیام‌های عمومی در اتاق ذخیره می‌شوند.','Public messages are saved in this room.')))
+ }
  })
  chatOptions.title=t('تنظیمات گفت‌وگو','Chat settings');chatOptions.setAttribute('aria-label',chatOptions.title)
  chatHeader.insertBefore(chatOptions,chatHeader.querySelector('.meet-zoom-button'))
@@ -1564,7 +1603,7 @@ const rightsNames={audio:t('میکروفون','Microphone'),video:t('دوربی�
  if(data.title&&title.textContent!==data.title)title.textContent=data.title
  paintReactions()
  receiveLayout(data.layout)
- syncChat(data.chat);syncMemo(data);syncCameras(data.cameras)
+ syncChat(data.chat);if(archiveEnabled&&!historyStarted)loadHistory();syncMemo(data);syncCameras(data.cameras)
  displayRequests(data)
  if(old){
  const changes=Object.keys(rightsNames).filter(k=>old.rights[k]!==self.rights[k])
@@ -1759,7 +1798,17 @@ const rightsNames={audio:t('میکروفون','Microphone'),video:t('دوربی�
  field.placeholder=chatRule.locked?t('گفت‌وگو قفل است','Chat is frozen'):!enabled?t('ارسال در دسترس نیست','Sending unavailable'):thread?t('پیام خصوصی به ','Private message to ')+choices.get(thread):t('پیام به همه…','Message everyone…')
  stream.replaceChildren()
  if(thread==='*')stream.append(node('small','',count?t('از فهرست بالا پیام‌های خوانده‌نشده را باز کنید','Choose an unread conversation above'):t('پیام خصوصی خوانده‌نشده ندارید','No unread private messages')))
- for(const m of messages.slice(-150)){
+ if(!thread){
+ if(historyMore)stream.append(button(t('پیام‌های قدیمی‌تر','Older messages'),loadHistory))
+ for(const m of historyRows){
+ const row=node('div','meet-message')
+ row.style.setProperty('--sender',palette.includes(m.color)?m.color:palette[0])
+ row.title=new Date(m.at).toLocaleString(en?'en':'fa')
+ row.append(node('bdi','',m.name),node('div','',m.body))
+ stream.append(row)
+ }
+ }
+ for(const m of thread?messages.slice(-150):messages){
  const row=node('div','meet-message'),own=m.participantId===local
  const color=sentColors.get(m.participantId+'|'+m.messageId)||messageColors.get(m)
  row.style.setProperty('--sender',palette.includes(color)?color:palette[0])
@@ -2165,8 +2214,20 @@ const face='<circle cx="12" cy="12" r="10"/>'
  }
  function paintReactions(){
  const selected=policy.members[policy.self]?.reaction||''
- const signature=JSON.stringify([policy.locked,selected])
- if(signature===reactionState)return
+ const counts=new Map()
+ for(const p of roster){
+ const key=reactionOf(p)
+ if(key)counts.set(key,(counts.get(key)||0)+1)
+ }
+ const signature=JSON.stringify([policy.locked,selected,host])
+ if(signature===reactionState){
+ for(const el of reactionList.querySelectorAll('.meet-reaction-count')){
+ const value=number(counts.get(el.dataset.key)||0)
+ if(el.textContent!==value)el.textContent=value
+ }
+ return
+ }
+
  reactionState=signature;reactionList.replaceChildren()
  for(const [key,label,path] of reactions){
  const locked=policy.locked?.includes(key)
@@ -2179,6 +2240,8 @@ const face='<circle cx="12" cy="12" r="10"/>'
  const lock=tool((locked?t('باز کردن قفل ','Unlock '):t('قفل کردن ','Lock '))+label,locked?lockedPath:unlockedPath,()=>changeReaction('reaction-lock',{key,locked:!locked}))
  lock.className='meet-lock';lock.setAttribute('aria-pressed',String(!!locked));row.prepend(lock)
  }
+ const total=node('span','meet-reaction-count',number(counts.get(key)||0))
+ total.dataset.key=key;row.append(total)
  reactionList.append(row)
  }
  reactionList.append(button(t('حذف واکنش','Clear reaction'),()=>changeReaction('reaction',{key:''})))
@@ -2854,7 +2917,7 @@ const face='<circle cx="12" cy="12" r="10"/>'
  if(hasRooms!==hadRooms){hadRooms=hasRooms;setGroupMode(hasRooms)}
  syncGroups()
  paintToolbar(state,tracks);enforce(state,all,tracks);refreshContent(state,tracks)
- roster=all
+ roster=all;paintReactions()
  for(const p of all)known.set(p.id,who(p))
  const mod=state['features/av-moderation']||{}
  const unmuted=new Set(tracks.filter(x=>x.mediaType==='audio'&&!x.muted&&!x.jitsiTrack?.isMuted?.()).map(x=>x.local?participants.local?.id:x.participantId))
