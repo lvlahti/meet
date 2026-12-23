@@ -8,14 +8,23 @@ RUN set -eu; base64 -d meet-icon.b64 > meet-icon.png; \
     for f in images/apple-touch-icon.png images/favicon.ico images/jitsilogo.png images/logo.png images/watermark.png favicon.ico static/pwa/icons/icon192.png static/pwa/icons/icon512.png static/pwa/icons/iconMask.png; do cp meet-icon.png "$f"; done; \
     for f in images/watermark.svg images/logo.svg images/jitsiLogo.svg; do cp meet.svg "$f"; done; \
     chmod 644 meet.svg meet-brand.js meet-icon.png manifest.json
+COPY meet-fa.sed /tmp/meet-fa.sed
+RUN sed -i -f /tmp/meet-fa.sed lang/main-fa.json && grep -q mediaConnectivityRestored lang/main-fa.json
+# Expose the initialized translator from the pinned web bundle without restarting calls.
+RUN set -eu; app=libs/app.bundle.min.js; \
+    sed -Ei 's/document\.documentElement\.lang=([a-zA-Z0-9_$.]+)\.language/document.documentElement.lang=(window.meetTranslator=\1).language/g' "$app"; \
+    if grep -q 'window.meetTranslator=' "$app"; then \
+        if [ -f "$app.gz" ]; then gzip -c "$app" > "$app.gz"; fi; \
+        if [ -f "$app.br" ]; then mv "$app.br" /tmp/original-app.br; fi; \
+    else echo 'Using Redux language fallback'; fi
 COPY portal.html classroom.html
-COPY settings.js classroom.js live.js live.css Vazirmatn.woff2 OFL.txt ./
+COPY settings.js classroom.js live.js live.css *.woff2 OFL.txt ./
 COPY classroom.conf /defaults/classroom.conf
 COPY .runtime/entry.html index.html
 RUN set -eu; grep -q 'src="/classroom.js"' index.html; \
     grep -q 'nginx-custom' /defaults/meet.conf; \
     sed -i '/nginx-custom/r /defaults/classroom.conf' /defaults/meet.conf; \
     grep -q 'classroom.html' /defaults/meet.conf; \
-    chmod 644 settings.js index.html classroom.html classroom.js live.js live.css Vazirmatn.woff2 OFL.txt /defaults/meet.conf
+    chmod 644 settings.js index.html classroom.html classroom.js live.js live.css *.woff2 OFL.txt /defaults/meet.conf
 WORKDIR /
 USER s6

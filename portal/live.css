@@ -1,4 +1,4 @@
-@font-face{font-family:MeetUI;src:url(/Vazirmatn.woff2) format('woff2');font-display:swap}
+@font-face{font-family:MeetUI;src:url(/IRANYekanXVF.woff2) format("woff2"),url(/Vazirmatn.woff2) format('woff2');font-weight:100 900;font-display:swap}
 .meet-live{--bg:#101112;--card:#202124;--line:#35373b;--ink:#f1f3f4;--muted:#bdc1c6;--accent:#a8c7fa;--hover:#303134;background:var(--bg)!important}
 .meet-live.meet-light{--bg:#edf0f4;--card:white;--line:#dde2eb;--ink:#202124;--muted:#586272;--accent:#1757ae;--hover:#eff4fa}
 .meet-room,.meet-room *{font:14px MeetUI,Arial,sans-serif!important;box-sizing:border-box;color:var(--ink)}
@@ -470,3 +470,26 @@ body:has(.meet-live.meet-light,.premeeting-screen[data-light=true]) :is(.setting
 
 .meet-session .premeeting-screen h1[data-meet-title]::before{background:var(--meet-mark) center top/56px 35px no-repeat;padding-top:41px}
 .meet-session .meet-finished>strong::before{content:"";display:block;width:58px;height:36px;background:var(--meet-mark) center/contain no-repeat;margin:0 auto 12px}
+
+/* Toasts may be portalled outside the conference page. */
+#notifications-container{
+ --toast-bg:#202124;--toast-ink:#f1f3f4;--toast-line:#45484d;--toast-accent:#a8c7fa;
+ direction:rtl;max-width:calc(100vw - 24px)!important
+}
+html:lang(en) #notifications-container{direction:ltr}
+body:has(.meet-light,.premeeting-screen[data-light=true]) #notifications-container{
+ --toast-bg:#fff;--toast-ink:#202124;--toast-line:#dde2eb;--toast-accent:#1757ae
+}
+#notifications-container :is([role=status],[role=alert]){
+ background:var(--toast-bg)!important;color:var(--toast-ink)!important;
+ border:1px solid var(--toast-line);border-radius:13px!important;overflow:hidden;
+ box-shadow:0 5px 22px #0002!important;text-align:start;overflow-wrap:anywhere
+}
+#notifications-container :is([role=status],[role=alert]) :is(span,p,div,a,button){
+ font-family:MeetUI,Arial,sans-serif!important;color:var(--toast-ink)!important;line-height:1.7
+}
+#notifications-container :is([role=status],[role=alert]) :is(button,a){
+ color:var(--toast-accent)!important;background:transparent!important;border-radius:8px!important
+}
+#notifications-container :is(button,a):hover{background:color-mix(in srgb,var(--toast-accent) 14%,transparent)!important}
+#notifications-container button svg{fill:currentColor!important}

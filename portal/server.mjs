@@ -52,6 +52,8 @@ function ticket(r,user,member){
 }
 const demo=readFileSync('index.html'),options=readFileSync('options.js')
 const html=readFileSync('portal.html'),font=readFileSync('Vazirmatn.woff2')
+let yekan=font
+try{yekan=readFileSync('IRANYekanXVF.woff2')}catch(e){if(e.code!=='ENOENT')throw e}
 const branding=new Map([
  ['/meet.svg',['image/svg+xml',readFileSync('meet.svg')]],
  ['/meet-brand.js',['text/javascript; charset=utf-8',readFileSync('meet-brand.js')]],
@@ -71,6 +73,7 @@ http.createServer(async(req,res)=>{
  if(path==='/settings.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');return res.end(settings)}
  if(path==='/demo'){res.setHeader('Content-Type','text/html; charset=utf-8');return res.end(demo)}
  if(path==='/options.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');return res.end(options)}
+ if(path==='/IRANYekanXVF.woff2'){res.setHeader('Content-Type','font/woff2');return res.end(yekan)}
  if(path==='/Vazirmatn.woff2'){res.setHeader('Content-Type','font/woff2');return res.end(font)}
  if(!/^\/(admin\/?|class\/[a-zA-Z0-9._-]+)?$/.test(path))fail(404)
  res.setHeader('Content-Type','text/html; charset=utf-8');return res.end(html)

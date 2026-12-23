@@ -6,8 +6,30 @@ if(!/^[a-f0-9]{48}$/.test(id))return
 const ticket=JSON.parse(sessionStorage.getItem('meet.class.'+id)||'null')
 if(!ticket?.jwt||ticket.expires<=Date.now())return
 document.documentElement.classList.add('meet-session')
-const cfg=window.config, en=ticket.lang==='en'
-const t=(fa,english)=>en?english:fa
+const cfg=window.config
+let en=ticket.lang==='en'
+const lexicon=new Map()
+function t(fa,english){
+ if(typeof fa==='string'&&typeof english==='string'){
+ lexicon.set(fa,[fa,english]);lexicon.set(english,[fa,english])
+ }
+ return en?english:fa
+}
+const translated=value=>lexicon.get(value)?.[Number(en)]??value
+let initializedLanguage=false
+function nativeLanguage(store,lang){
+ const i18n=window.meetTranslator
+ cfg.defaultLanguage=lang
+ if(i18n){
+ if(i18n.language!==lang)i18n.changeLanguage(lang)
+ store.dispatch({type:'SETTINGS_UPDATED',settings:{userSelectedLanguage:lang}})
+ }else if(document.documentElement.lang!==lang){
+ const config=store.getState()['features/base/config']
+ if(!config)return
+ store.dispatch({type:'SETTINGS_UPDATED',settings:{userSelectedLanguage:undefined}})
+ store.dispatch({type:'SET_CONFIG',config:{...config,defaultLanguage:lang}})
+ }
+}
 // Earlier builds stored a role label in both the JWT and the persisted display name.
 function clean(value){
  const name=String(value||'').trim()
@@ -126,7 +148,7 @@ function workspace(page,store,conf){
  return trigger
  }
  advanced.className='meet-advanced'
- const endLabel=t('پایان جلسه برای همه','End meeting for everyone')
+ let endLabel=t('پایان جلسه برای همه','End meeting for everyone')
  function mayEnd(){
  const state=store.getState()
  return ticket.role==='host'&&state['features/base/participants']?.local?.role==='moderator'
@@ -2228,6 +2250,40 @@ const face='<circle cx="12" cy="12" r="10"/>'
  return presenting&&presentationTools.has(k)&&mine(presentationTools.get(k))&&(k===1||allowed(k===6?'desktop':'whiteboard'))
  }
  const extraActions=[...menu.children].filter(b=>!b.hasAttribute('data-panel')&&!b.matches('strong:first-child'))
+ function switchLanguage(lang){
+ if(en===(lang==='en'))return
+ en=lang==='en'
+ ticket.lang=lang
+ localStorage.locale=lang
+ sessionStorage.setItem('meet.class.'+id,JSON.stringify(ticket))
+ root.lang=lang;root.dir=en?'ltr':'rtl'
+ for(const panel of [menu,reactionList,soundMenu,deviceMenu,classMenu,utility])panel.dir=root.dir
+ for(const dict of [names,modes,rightsNames,labels,modesAlert]){
+ for(const key of Object.keys(dict))dict[key]=translated(dict[key])
+ }
+ for(const entry of reactions)entry[1]=translated(entry[1])
+ endLabel=translated(endLabel)
+ // Update only UI labels, including detached menu controls. Never replace the
+ // workspace, media nodes, user data, or the current document.
+ const seenUI=new Set()
+ for(const part of [root,...extraActions,...controlsByIndex.values()]){
+ for(const el of [part,...part.querySelectorAll('*')]){
+ if(seenUI.has(el)||el===title||el===docName||el.closest('bdi,.meet-message,.meet-user,.meet-modal-body,.meet-web,[contenteditable]')||threads.contains(el))continue
+ seenUI.add(el)
+ for(const attr of ['title','aria-label','placeholder','data-tip']){
+ const value=el.getAttribute(attr)
+ if(value&&lexicon.has(value))el.setAttribute(attr,translated(value))
+ }
+ if(el.matches('button,option,summary,label,strong,span,b,small,div,p')&&!el.matches('[dir=auto]')){
+ for(const child of el.childNodes)if(child.nodeType===3&&lexicon.has(child.data))child.data=translated(child.data)
+ }
+ }
+ }
+ prevRoster=groupHash=reactionState=''
+ hideMenus();rebuildMenus();paintReactions();paint(true)
+ nativeLanguage(store,lang)
+ refresh(store.getState())
+ }
  function rebuildMenus(){
  classMenu.replaceChildren()
  const item=(label,fn)=>button(label,()=>{hideMenus();fn()})
@@ -2238,8 +2294,9 @@ const face='<circle cx="12" cy="12" r="10"/>'
  }
  add(t('تنظیمات','Preferences'),nativePreferences)
  add(t('تنظیم بلندگو و میکروفون','Speaker & microphone setup'),()=>openDevices('audio',micArrow))
- if(!host){
  add(theme.textContent,()=>theme.click())
+ add(t('زبان · English','Language · فارسی'),()=>switchLanguage(en?'fa':'en'))
+ if(!host){
  if(allowed('desktop')&&(!presenting||!mine('desktop')))add(mine('desktop')?names[6]:t('درخواست اشتراک صفحه','Request screen sharing'),toggleScreenShare)
  if(!presenting&&mine('documents'))add(names[1],pickFile)
  if(!presenting&&mine('board'))add(names[7],startBoard)
@@ -2625,6 +2682,10 @@ function sync(){
  if(!store?.getState)return
  if(!unsubscribe)unsubscribe=store.subscribe(()=>{if(!frame)frame=requestAnimationFrame(()=>{frame=0;sync()})})
  const state=store.getState(),conf=state['features/base/conference']?.conference
+ if(!initializedLanguage&&state['features/base/config']&&document.documentElement.lang){
+ initializedLanguage=true
+ nativeLanguage(store,en?'en':'fa')
+ }
  const page=document.getElementById('videoconference_page')
  const pre=document.querySelector('.premeeting-screen:has([data-testid="prejoin.screen"])')
  seedDisplayName(store,state,pre)
